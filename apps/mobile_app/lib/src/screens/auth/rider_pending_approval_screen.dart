@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/rider_demo_data.dart';
+import '../../services/live_sync_controller.dart';
 import '../rider/rider_home_screen.dart';
 import 'rider_registration_screen.dart';
 import 'phone_login_screen.dart';
@@ -16,9 +17,45 @@ class RiderPendingApprovalScreen extends StatefulWidget {
 class _RiderPendingApprovalScreenState extends State<RiderPendingApprovalScreen> {
   bool _isChecking = false;
 
+  @override
+  void initState() {
+    super.initState();
+    AuthService.instance.currentProfileNotifier.addListener(_onProfileRefreshed);
+    if (!HostingerApiClient.instance.isTestEnvironment) {
+      LiveSyncController.instance.startLiveSync();
+    }
+  }
+
+  @override
+  void dispose() {
+    AuthService.instance.currentProfileNotifier.removeListener(_onProfileRefreshed);
+    super.dispose();
+  }
+
+  void _onProfileRefreshed() {
+    if (!mounted || HostingerApiClient.instance.isTestEnvironment) return;
+    final profile = AuthService.instance.currentProfile;
+    if (profile != null &&
+        !profile.id.startsWith('demo-role-') &&
+        profile.role == UserRole.rider &&
+        (profile.isActive || profile.status == 'approved')) {
+      Navigator.pushAndRemoveUntil<void>(
+        context,
+        MaterialPageRoute<void>(builder: (context) => const RiderHomeScreen()),
+        (route) => false,
+      );
+    }
+  }
+
   Future<void> _checkStatus() async {
     setState(() => _isChecking = true);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final refreshed = await AuthService.instance.refreshProfileFromServer();
+    if (refreshed != null &&
+        !refreshed.id.startsWith('demo-role-') &&
+        refreshed.role == UserRole.rider) {
+      RiderDemoController.instance.syncFromUserProfile(refreshed);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
 
     if (!mounted) return;
     setState(() => _isChecking = false);

@@ -342,14 +342,14 @@ void main() {
       await tester.pumpWidget(buildTestableWidget(RiderDeliveryDetailScreen(delivery: dropoffDelivery)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Confirm Delivery & Collect Cash'), findsOneWidget);
+      expect(find.text('Confirm Delivery & Complete Handover'), findsOneWidget);
 
       // Tap action to open proof of delivery sheet
-      await tester.tap(find.text('Confirm Delivery & Collect Cash'));
+      await tester.tap(find.text('Confirm Delivery & Complete Handover'));
       await tester.pumpAndSettle();
 
       expect(find.text('Proof of Delivery & Handover'), findsOneWidget);
-      expect(find.text('Cash to Collect (COD)'), findsOneWidget);
+      expect(find.text('Prepaid Order Total'), findsOneWidget);
       expect(find.text('Confirm Handover & Complete Trip'), findsOneWidget);
 
       // Confirm delivery

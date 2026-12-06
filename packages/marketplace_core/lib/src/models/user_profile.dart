@@ -44,6 +44,8 @@ class UserProfile {
   final String fullName;
   final String? avatarUrl;
   final UserRole role;
+  final String? storeId;
+  final String? status;
   final bool isActive;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -54,19 +56,54 @@ class UserProfile {
     required this.fullName,
     this.avatarUrl,
     required this.role,
+    this.storeId,
+    this.status,
     this.isActive = true,
     required this.createdAt,
     required this.updatedAt,
   });
 
+  UserProfile copyWith({
+    String? id,
+    String? phone,
+    String? fullName,
+    String? avatarUrl,
+    UserRole? role,
+    String? storeId,
+    String? status,
+    bool? isActive,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return UserProfile(
+      id: id ?? this.id,
+      phone: phone ?? this.phone,
+      fullName: fullName ?? this.fullName,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      role: role ?? this.role,
+      storeId: storeId ?? this.storeId,
+      status: status ?? this.status,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final statusStr = json['status']?.toString();
+    final isActiveParsed = json['is_active'] as bool? ??
+        (statusStr == null
+            ? true
+            : (statusStr.toLowerCase() == 'active' || statusStr.toLowerCase() == 'approved'));
     return UserProfile(
       id: json['id'] as String,
       phone: json['phone'] as String? ?? '',
       fullName: json['full_name'] as String? ?? 'User',
       avatarUrl: json['avatar_url'] as String?,
       role: UserRole.fromString(json['role'] as String? ?? 'customer'),
-      isActive: json['is_active'] as bool? ?? true,
+      storeId: json['store_id']?.toString(),
+      status: statusStr,
+      isActive: isActiveParsed,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
       updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? '') ?? DateTime.now(),
     );
@@ -79,6 +116,8 @@ class UserProfile {
       'full_name': fullName,
       'avatar_url': avatarUrl,
       'role': role.toDbString(),
+      if (storeId != null) 'store_id': storeId,
+      if (status != null) 'status': status,
       'is_active': isActive,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),

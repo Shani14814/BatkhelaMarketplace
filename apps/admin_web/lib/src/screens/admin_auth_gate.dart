@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'admin_dashboard_screen.dart';
 
 /// Secure Authorization Gate for Super Admin Web Control Center
@@ -11,10 +14,55 @@ class AdminAuthGate extends StatefulWidget {
 }
 
 class _AdminAuthGateState extends State<AdminAuthGate> {
-  final TextEditingController _emailController = TextEditingController(text: 'admin@batkhela.marketplace');
-  final TextEditingController _passwordController = TextEditingController(text: 'admin123');
+  static const String _adminJwtStorageKey = 'batkhela_admin_jwt_token';
+
+  final TextEditingController _emailController = TextEditingController(text: kReleaseMode ? '' : 'admin@batkhela.marketplace');
+  final TextEditingController _passwordController = TextEditingController(text: kReleaseMode ? '' : 'admin123');
   bool _isLoading = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restoreAdminTokenFromLocalStorage());
+  }
+
+  Future<void> _restoreAdminTokenFromLocalStorage() async {
+    if (HostingerApiClient.instance.isTestEnvironment) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedToken = prefs.getString(_adminJwtStorageKey);
+      if (savedToken != null && savedToken.isNotEmpty) {
+        HostingerApiClient.instance.setAdminToken(savedToken);
+        if (!AuthService.instance.isAuthenticated) {
+          await AuthService.instance.restoreSession(verifyWithServer: true);
+        } else {
+          await AuthService.instance.refreshProfileFromServer();
+        }
+      } else if (!AuthService.instance.isAuthenticated) {
+        await AuthService.instance.restoreSession(verifyWithServer: true);
+      }
+    } catch (e) {
+      debugPrint('AdminAuthGate._restoreAdminTokenFromLocalStorage skipped: $e');
+    }
+  }
+
+  Future<void> _persistAdminTokenToLocalStorage(String? token) async {
+    if (HostingerApiClient.instance.isTestEnvironment &&
+        !HostingerApiClient.instance.allowPersistenceInTests) {
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (token != null && token.isNotEmpty) {
+        await prefs.setString(_adminJwtStorageKey, token);
+      } else {
+        await prefs.remove(_adminJwtStorageKey);
+      }
+    } catch (e) {
+      debugPrint('AdminAuthGate._persistAdminTokenToLocalStorage skipped: $e');
+    }
+  }
 
   @override
   void dispose() {
@@ -42,14 +90,21 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
       password: password,
     );
 
+    if (profile != null &&
+        (profile.role == UserRole.admin || profile.role == UserRole.superAdmin)) {
+      await _persistAdminTokenToLocalStorage(HostingerApiClient.instance.adminToken);
+    }
+
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (profile == null) {
+      await _persistAdminTokenToLocalStorage(null);
       setState(() {
         _errorMessage = AuthService.instance.errorNotifier.value ?? 'Authentication failed';
       });
     } else if (profile.role != UserRole.admin && profile.role != UserRole.superAdmin) {
+      await _persistAdminTokenToLocalStorage(null);
       setState(() {
         _errorMessage = 'Access Denied: Account is not authorized for Admin Console';
       });
@@ -57,12 +112,25 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
   }
 
   Future<void> _handleDemoAdminLogin() async {
+    if (kReleaseMode) {
+      setState(() {
+        _errorMessage = 'Demo access is disabled in production builds. Please sign in with administrator credentials.';
+      });
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
-    await AuthService.instance.signInDemo(UserRole.superAdmin);
+    try {
+      await AuthService.instance.signInDemo(UserRole.superAdmin);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = e.toString());
+      }
+    }
 
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -224,19 +292,20 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                             : const Text('Sign In to Control Center', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       ),
                     ),
-                    const SizedBox(height: 16),
-
-                    // Demo Super Admin 1-Click Access
-                    OutlinedButton.icon(
-                      onPressed: _isLoading ? null : _handleDemoAdminLogin,
-                      icon: const Icon(Icons.key, color: AppColors.primaryLight, size: 16),
-                      label: const Text('Demo Super Admin (1-Click Access)', style: TextStyle(color: AppColors.primaryLight, fontSize: 13)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Color(0xFF334155)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                    if (!kReleaseMode) ...[
+                      const SizedBox(height: 16),
+                      // Demo Super Admin 1-Click Access (Development / Testing Only)
+                      OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _handleDemoAdminLogin,
+                        icon: const Icon(Icons.key, color: AppColors.primaryLight, size: 16),
+                        label: const Text('Demo Super Admin (1-Click Access)', style: TextStyle(color: AppColors.primaryLight, fontSize: 13)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFF334155)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

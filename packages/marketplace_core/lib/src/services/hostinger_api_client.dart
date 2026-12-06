@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/location_domain.dart';
 import '../models/order.dart';
 import '../models/product.dart';
+import '../models/user_profile.dart';
 
 /// Live Road Route Result from OSRM / Routing Engine
 class LiveRoadRouteResult {
@@ -26,20 +29,157 @@ class HostingerApiClient {
   static final HostingerApiClient instance = HostingerApiClient._();
   HostingerApiClient._();
 
-  static const String apiUrl = 'https://batkhela.zeelman.online/api/index.php';
+  static const String apiUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://batkhela.zeelman.online/api/index.php',
+  );
   static const MethodChannel _locationChannel = MethodChannel('batkhela/location');
+  static const String _prefTokenKey = 'btk_auth_jwt_token';
+  static const String _prefProfileKey = 'btk_auth_user_profile';
+
+  String? _authToken;
+  String? _adminToken;
+  String? _lastError;
+  MarketplaceOrder? _lastPlacedServerOrder;
+
+  /// Active unified JWT session token (Customer, Vendor, Rider, or Admin)
+  String? get authToken => _authToken ?? _adminToken;
+
+  /// Active administrator session token (alias for backward compatibility)
+  String? get adminToken => _adminToken ?? _authToken;
+
+  String? get lastError => _lastError;
+  MarketplaceOrder? get lastPlacedServerOrder => _lastPlacedServerOrder;
+
+  /// Sets or clears unified JWT session token
+  void setAuthToken(String? token) {
+    final clean = (token != null && token.trim().isNotEmpty) ? token.trim() : null;
+    _authToken = clean;
+    if (clean == null) {
+      _adminToken = null;
+    }
+  }
+
+  /// Sets or clears administrator session token
+  void setAdminToken(String? token) {
+    final clean = (token != null && token.trim().isNotEmpty) ? token.trim() : null;
+    _adminToken = clean;
+    _authToken = clean;
+  }
+
+  /// Persists JWT token and user profile to device storage / browser localStorage
+  Future<void> persistSession({
+    String? token,
+    UserProfile? profile,
+  }) async {
+    if (isTestEnvironment && !allowPersistenceInTests) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final effectiveToken = token ?? authToken;
+      if (effectiveToken != null && effectiveToken.isNotEmpty) {
+        await prefs.setString(_prefTokenKey, effectiveToken);
+      } else {
+        await prefs.remove(_prefTokenKey);
+      }
+      if (profile != null) {
+        await prefs.setString(_prefProfileKey, jsonEncode(profile.toJson()));
+      } else {
+        await prefs.remove(_prefProfileKey);
+      }
+    } catch (e) {
+      debugPrint('HostingerApiClient.persistSession skipped: $e');
+    }
+  }
+
+  /// Restores persisted JWT token and profile from device storage / browser localStorage
+  Future<({String? token, UserProfile? profile})> restorePersistedSession() async {
+    if (isTestEnvironment && !allowPersistenceInTests) {
+      return (token: _authToken ?? _adminToken, profile: null);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString(_prefTokenKey);
+      final profileJson = prefs.getString(_prefProfileKey);
+
+      UserProfile? profile;
+      if (profileJson != null && profileJson.isNotEmpty) {
+        final decoded = jsonDecode(profileJson);
+        if (decoded is Map<String, dynamic>) {
+          profile = UserProfile.fromJson(decoded);
+        } else if (decoded is Map) {
+          profile = UserProfile.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      }
+
+      if (token != null && token.isNotEmpty) {
+        setAuthToken(token);
+        if (profile != null &&
+            (profile.role == UserRole.admin || profile.role == UserRole.superAdmin)) {
+          _adminToken = token;
+        }
+      }
+      return (token: token, profile: profile);
+    } catch (e) {
+      debugPrint('HostingerApiClient.restorePersistedSession skipped: $e');
+      return (token: null, profile: null);
+    }
+  }
+
+  /// Clears persisted JWT token and profile from local storage
+  Future<void> clearPersistedSession() async {
+    _authToken = null;
+    _adminToken = null;
+    _lastError = null;
+    _lastPlacedServerOrder = null;
+    if (isTestEnvironment && !allowPersistenceInTests) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefTokenKey);
+      await prefs.remove(_prefProfileKey);
+    } catch (e) {
+      debugPrint('HostingerApiClient.clearPersistedSession skipped: $e');
+    }
+  }
+
+  /// Builds authorization headers for authenticated marketplace & admin API calls
+  Map<String, String> _buildAuthHeaders({bool json = true}) {
+    final headers = <String, String>{};
+    if (json) {
+      headers['Content-Type'] = 'application/json';
+    }
+    final activeToken = authToken;
+    if (activeToken != null && activeToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $activeToken';
+    }
+    return headers;
+  }
+
+  Map<String, String> _buildAdminHeaders({bool json = true}) => _buildAuthHeaders(json: json);
+
+  bool? _overrideIsTestEnvironment;
+  set overrideIsTestEnvironment(bool? val) => _overrideIsTestEnvironment = val;
+  bool allowPersistenceInTests = false;
 
   /// Returns true when running inside `flutter test` so background HTTP timers are skipped
-  bool get isTestEnvironment => BindingBase.debugBindingType() != null;
+  bool get isTestEnvironment {
+    if (_overrideIsTestEnvironment != null) return _overrideIsTestEnvironment!;
+    if (BindingBase.debugBindingType() != null) return true;
+    if (!kIsWeb) {
+      try {
+        if (Platform.environment['FLUTTER_TEST'] == 'true') return true;
+      } catch (_) {}
+    }
+    return false;
+  }
 
   Uri _buildUri(String action) => Uri.parse('$apiUrl?action=$action&_t=${DateTime.now().millisecondsSinceEpoch}');
 
-  /// Fetch complete live marketplace state (stores, products, orders, rider_telemetry) from Hostinger MySQL
+  /// Fetch role-filtered marketplace state from Hostinger MySQL
   Future<Map<String, dynamic>?> fetchState() async {
     if (isTestEnvironment) return null;
     try {
       final response = await http
-          .get(_buildUri('state'))
+          .get(_buildUri('state'), headers: _buildAuthHeaders(json: false))
           .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -53,22 +193,57 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Seed initial Batkhela stores, products, and orders into MySQL if empty
+  /// Fetch authenticated user's live profile, role, store_id, and refreshed JWT
+  Future<Map<String, dynamic>?> fetchMyProfile() async {
+    if (isTestEnvironment) return null;
+    final token = authToken;
+    if (token == null || token.isEmpty) return null;
+    try {
+      final response = await http
+          .get(_buildUri('me'), headers: _buildAuthHeaders(json: false))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return {'ok': false, 'unauthorized': true, 'status_code': response.statusCode};
+      }
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+          final refreshedToken = decoded['token']?.toString();
+          if (refreshedToken != null && refreshedToken.isNotEmpty) {
+            setAuthToken(refreshedToken);
+            if (_adminToken != null) {
+              _adminToken = refreshedToken;
+            }
+          }
+          return decoded;
+        }
+      }
+    } catch (e) {
+      debugPrint('HostingerApiClient.fetchMyProfile error: $e');
+    }
+    return null;
+  }
+
+  /// Seed initial Batkhela stores, products, orders, categories, and promotions into MySQL (Admin Only)
   Future<bool> seedInitialData({
     required List<Map<String, dynamic>> stores,
     required List<Map<String, dynamic>> products,
     required List<Map<String, dynamic>> orders,
+    List<Map<String, dynamic>>? categories,
+    List<Map<String, dynamic>>? promotions,
   }) async {
     if (isTestEnvironment) return false;
     try {
       final response = await http
           .post(
             _buildUri('seed'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAdminHeaders(json: true),
             body: jsonEncode({
               'stores': stores,
               'products': products,
               'orders': orders,
+              'categories': ?categories,
+              'promotions': ?promotions,
             }),
           )
           .timeout(const Duration(seconds: 12));
@@ -79,14 +254,14 @@ class HostingerApiClient {
     }
   }
 
-  /// Save or update a store in MySQL
+  /// Save or update a store in MySQL (Authenticated Vendor Owner or Admin)
   Future<bool> saveStore(Map<String, dynamic> storeJson) async {
     if (isTestEnvironment) return false;
     try {
       final response = await http
           .post(
             _buildUri('save_store'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode({'store': storeJson}),
           )
           .timeout(const Duration(seconds: 8));
@@ -97,14 +272,14 @@ class HostingerApiClient {
     }
   }
 
-  /// Save or update a product in MySQL
+  /// Save or update a product in MySQL (Authenticated Vendor Owner or Admin)
   Future<bool> saveProduct(Product product) async {
     if (isTestEnvironment) return false;
     try {
       final response = await http
           .post(
             _buildUri('save_product'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode({'product': product.toJson()}),
           )
           .timeout(const Duration(seconds: 8));
@@ -115,15 +290,18 @@ class HostingerApiClient {
     }
   }
 
-  /// Delete a product from MySQL
-  Future<bool> deleteProduct(String productId) async {
+  /// Delete a product from MySQL (Authenticated Vendor Owner or Admin)
+  Future<bool> deleteProduct(String productId, {String? vendorId}) async {
     if (isTestEnvironment) return false;
     try {
       final response = await http
           .post(
             _buildUri('delete_product'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'id': productId}),
+            headers: _buildAuthHeaders(json: true),
+            body: jsonEncode({
+              'id': productId,
+              if (vendorId != null && vendorId.isNotEmpty) 'vendor_id': vendorId,
+            }),
           )
           .timeout(const Duration(seconds: 8));
       return response.statusCode == 200;
@@ -133,25 +311,49 @@ class HostingerApiClient {
     }
   }
 
-  /// Place or save a customer order in MySQL
-  Future<bool> placeOrder(MarketplaceOrder order) async {
-    if (isTestEnvironment) return false;
+  /// Place a customer order in MySQL (returns server-recalculated order JSON on success)
+  Future<Map<String, dynamic>?> placeOrderWithResult(MarketplaceOrder order) async {
+    _lastError = null;
+    _lastPlacedServerOrder = null;
+    if (isTestEnvironment) {
+      return {'ok': true, 'id': order.id, 'order': order.toJson()};
+    }
     try {
       final response = await http
           .post(
             _buildUri('place_order'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode({'order': order.toJson()}),
           )
           .timeout(const Duration(seconds: 8));
-      return response.statusCode == 200;
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic> && decoded['ok'] == true) {
+        if (decoded['order'] is Map) {
+          _lastPlacedServerOrder = MarketplaceOrder.fromJson(
+            Map<String, dynamic>.from(decoded['order'] as Map),
+          );
+        }
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString();
+      }
+      return null;
     } catch (e) {
+      _lastError = e.toString();
       debugPrint('HostingerApiClient.placeOrder error: $e');
-      return false;
+      return null;
     }
   }
 
-  /// Update order status in MySQL (and optionally attach rider's live GPS coordinates & assignment info)
+  /// Place or save a customer order in MySQL
+  Future<bool> placeOrder(MarketplaceOrder order) async {
+    if (isTestEnvironment) return false;
+    final res = await placeOrderWithResult(order);
+    return res != null && res['ok'] == true;
+  }
+
+  /// Update order status in MySQL (Protected by RBAC & valid transitions)
   Future<bool> updateOrderStatus(
     String orderId,
     OrderStatus status, {
@@ -161,6 +363,8 @@ class HostingerApiClient {
     String? assignedRiderId,
     String? assignedRiderName,
     String? deliveryAssignmentType,
+    String? proofType,
+    String? proofPhotoUrl,
   }) async {
     if (isTestEnvironment) return false;
     try {
@@ -174,11 +378,13 @@ class HostingerApiClient {
       if (assignedRiderId != null) payload['assigned_rider_id'] = assignedRiderId;
       if (assignedRiderName != null) payload['assigned_rider_name'] = assignedRiderName;
       if (deliveryAssignmentType != null) payload['delivery_assignment_type'] = deliveryAssignmentType;
+      if (proofType != null) payload['proof_type'] = proofType;
+      if (proofPhotoUrl != null) payload['proof_photo_url'] = proofPhotoUrl;
 
       final response = await http
           .post(
             _buildUri('update_order_status'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 8));
@@ -189,7 +395,7 @@ class HostingerApiClient {
     }
   }
 
-  /// Update Rider's real-time exact GPS location in MySQL for active Out-for-Delivery orders
+  /// Update Rider's real-time GPS location in MySQL (keyed per rider/order, Authenticated)
   Future<bool> updateRiderLocation({
     String? orderId,
     required double riderLat,
@@ -201,7 +407,7 @@ class HostingerApiClient {
       final response = await http
           .post(
             _buildUri('update_rider_location'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode({
               'order_id': orderId ?? '',
               'rider_lat': riderLat,
@@ -397,51 +603,91 @@ class HostingerApiClient {
     );
   }
 
-  /// Send real phone OTP via WhatsApp & SMS API
-  Future<Map<String, dynamic>?> sendPhoneOtp(String phone) async {
+  /// Send OTP via WhatsApp Click-to-Verify or Email OTP
+  Future<Map<String, dynamic>?> sendPhoneOtp(
+    String phone, {
+    String channel = 'whatsapp',
+    String? email,
+  }) async {
+    final cleanChannel = channel.trim().toLowerCase() == 'email' ? 'email' : 'whatsapp';
+    final cleanEmail = email?.trim();
     if (isTestEnvironment) {
+      if (cleanChannel == 'email' && (cleanEmail == null || !cleanEmail.contains('@'))) {
+        _lastError = 'Please provide a valid email address for Email OTP';
+        return {
+          'ok': false,
+          'error': _lastError,
+          'code': 'INVALID_EMAIL',
+        };
+      }
+      final waMsg = 'Verify my Batkhela Marketplace login for $phone. Code: 123456';
+      final waVerifyUrl = 'https://wa.me/923451234567?text=${Uri.encodeComponent(waMsg)}';
       return {
         'ok': true,
         'otp_code': '123456',
         'phone': phone,
-        'whatsapp_url': 'https://api.whatsapp.com/send?phone=${phone.replaceAll(RegExp(r'\D'), '')}&text=Your+OTP+is+123456',
+        'channel': cleanChannel,
+        if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanChannel == 'whatsapp') 'whatsapp_verify_url': waVerifyUrl,
+        if (cleanChannel == 'whatsapp') 'whatsapp_url': waVerifyUrl,
       };
     }
+    _lastError = null;
     try {
       final response = await http
           .post(
             _buildUri('send_otp'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'phone': phone}),
+            body: jsonEncode({
+              'phone': phone,
+              'channel': cleanChannel,
+              if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+            }),
           )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
-          return decoded;
-        }
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map<String, dynamic> &&
+          decoded['ok'] == true) {
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString();
+        return decoded;
       }
     } catch (e) {
+      _lastError = e.toString();
       debugPrint('HostingerApiClient.sendPhoneOtp error: $e');
     }
     return null;
   }
 
-  /// Verify phone OTP against MySQL backend
+  /// Verify phone OTP against MySQL backend and return signed JWT + user profile
   Future<Map<String, dynamic>?> verifyPhoneOtp({
     required String phone,
     required String token,
   }) async {
     if (isTestEnvironment) {
+      if (token == 'invalid' || token.trim().length < 4) {
+        return {
+          'ok': false,
+          'error': 'Invalid verification code',
+          'code': 'INVALID_OTP',
+        };
+      }
+      const mockJwt = 'test_jwt_header.test_jwt_payload.test_jwt_signature';
       return {
         'ok': true,
         'verified': true,
+        'token': mockJwt,
+        'expires_in': 86400,
         'user': {
           'id': 'user-${phone.replaceAll(RegExp(r'\D'), '')}',
           'phone': phone,
           'full_name': 'Batkhela User',
           'role': 'customer',
           'status': 'active',
+          'is_active': true,
         },
       };
     }
@@ -453,11 +699,16 @@ class HostingerApiClient {
             body: jsonEncode({'phone': phone, 'token': token}),
           )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode == 200 && decoded['ok'] == true) {
+          final jwtToken = decoded['token']?.toString();
+          if (jwtToken != null && jwtToken.isNotEmpty) {
+            setAuthToken(jwtToken);
+          }
           return decoded;
         }
+        return decoded;
       }
     } catch (e) {
       debugPrint('HostingerApiClient.verifyPhoneOtp error: $e');
@@ -465,32 +716,115 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Save or register user in MySQL
-  Future<bool> saveUser(Map<String, dynamic> userJson) async {
-    if (isTestEnvironment) return true;
+  /// Save or register user in MySQL and update refreshed JWT if issued
+  Future<Map<String, dynamic>?> saveUserWithResult(Map<String, dynamic> userJson) async {
+    if (isTestEnvironment) {
+      return {'ok': true, 'user': userJson};
+    }
     try {
       final response = await http
           .post(
             _buildUri('save_user'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAuthHeaders(json: true),
             body: jsonEncode({'user': userJson}),
           )
           .timeout(const Duration(seconds: 8));
-      return response.statusCode == 200;
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic> && decoded['ok'] == true) {
+        final refreshedToken = decoded['token']?.toString();
+        if (refreshedToken != null && refreshedToken.isNotEmpty) {
+          setAuthToken(refreshedToken);
+        }
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
     } catch (e) {
       debugPrint('HostingerApiClient.saveUser error: $e');
-      return false;
     }
+    return null;
   }
 
-  /// Fetch users for admin dashboard
+  /// Save or register user in MySQL
+  Future<bool> saveUser(Map<String, dynamic> userJson) async {
+    if (isTestEnvironment) return true;
+    final res = await saveUserWithResult(userJson);
+    return res != null && res['ok'] == true;
+  }
+
+  /// Authenticate administrator against server and obtain cryptographic session token
+  Future<Map<String, dynamic>?> adminLogin({
+    required String email,
+    required String password,
+  }) async {
+    if (isTestEnvironment) {
+      if (email == 'admin@batkhela.marketplace' && password == 'admin123') {
+        const mockToken = 'mock_jwt_header.mock_jwt_payload.mock_jwt_signature';
+        _adminToken = mockToken;
+        return {
+          'ok': true,
+          'token': mockToken,
+          'user': {
+            'id': 'admin-test-01',
+            'email': email,
+            'full_name': 'Super Administrator',
+            'role': 'super_admin',
+          },
+        };
+      }
+      return {
+        'ok': false,
+        'error': 'Invalid administrator email or password',
+        'code': 'INVALID_CREDENTIALS',
+      };
+    }
+
+    try {
+      final response = await http
+          .post(
+            _buildUri('admin_login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim().toLowerCase(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+          final token = decoded['token']?.toString();
+          if (token != null && token.isNotEmpty) {
+            setAdminToken(token);
+          }
+          return decoded;
+        }
+        return decoded is Map<String, dynamic> ? decoded : null;
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    } catch (e) {
+      debugPrint('HostingerApiClient.adminLogin error: $e');
+    }
+    return null;
+  }
+
+  /// Fetch users for admin dashboard (Protected action)
   Future<List<Map<String, dynamic>>?> fetchAdminUsers({String? role}) async {
     if (isTestEnvironment) return null;
     try {
       final action = role != null && role.isNotEmpty ? 'admin_users&role=$role' : 'admin_users';
       final response = await http
-          .get(_buildUri(action))
+          .get(_buildUri(action), headers: _buildAdminHeaders(json: false))
           .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401) {
+        _adminToken = null;
+        return null;
+      }
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic> && decoded['users'] is List) {
@@ -505,17 +839,21 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Update user approval status in admin
+  /// Update user approval status in admin (Protected action)
   Future<bool> updateUserStatus(String userId, String status) async {
     if (isTestEnvironment) return true;
     try {
       final response = await http
           .post(
             _buildUri('admin_update_user_status'),
-            headers: {'Content-Type': 'application/json'},
+            headers: _buildAdminHeaders(json: true),
             body: jsonEncode({'id': userId, 'status': status}),
           )
           .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401) {
+        _adminToken = null;
+        return false;
+      }
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('HostingerApiClient.updateUserStatus error: $e');
@@ -542,21 +880,137 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Save platform settings
-  Future<bool> savePlatformSettings(Map<String, dynamic> settings) async {
+  /// Uploads an image (JPEG/PNG/WebP, max 5 MB) directly to Hostinger PHP server.
+  Future<String> uploadImage({
+    required Uint8List bytes,
+    required String folder,
+    String fileName = 'upload.jpg',
+  }) async {
+    const allowedFolders = {'products', 'stores', 'payments', 'deliveries', 'kyc'};
+    final cleanFolder = folder.trim().toLowerCase();
+    if (!allowedFolders.contains(cleanFolder)) {
+      throw Exception('Invalid upload folder: $folder');
+    }
+    if (bytes.isEmpty) {
+      throw Exception('Selected image is empty');
+    }
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw Exception('Image exceeds the 5 MB upload size limit');
+    }
+
+    if (isTestEnvironment) {
+      final safe = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      return 'https://batkhela.zeelman.online/api/uploads/$cleanFolder/test_${DateTime.now().millisecondsSinceEpoch}_$safe';
+    }
+
+    _lastError = null;
+    final response = await http
+        .post(
+          _buildUri('upload_image'),
+          headers: _buildAuthHeaders(json: true),
+          body: jsonEncode({
+            'folder': cleanFolder,
+            'filename': fileName,
+            'image_base64': base64Encode(bytes),
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode == 200 &&
+        decoded is Map<String, dynamic> &&
+        decoded['ok'] == true &&
+        decoded['url'] != null &&
+        decoded['url'].toString().isNotEmpty) {
+      return decoded['url'].toString();
+    }
+    final err = decoded is Map<String, dynamic>
+        ? decoded['error']?.toString() ?? 'Upload failed (${response.statusCode})'
+        : 'Upload failed (${response.statusCode})';
+    _lastError = err;
+    throw Exception(err);
+  }
+
+  /// Verify or reject customer digital payment proof for an order (Admin or Store Vendor)
+  Future<Map<String, dynamic>?> verifyOrderPayment({
+    required String orderId,
+    required String paymentStatus,
+    String? note,
+  }) async {
+    _lastError = null;
+    if (isTestEnvironment) {
+      return {
+        'ok': true,
+        'id': orderId,
+        'payment_status': paymentStatus,
+      };
+    }
+    try {
+      final response = await http
+          .post(
+            _buildUri('verify_order_payment'),
+            headers: _buildAuthHeaders(json: true),
+            body: jsonEncode({
+              'id': orderId,
+              'payment_status': paymentStatus,
+              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map<String, dynamic> &&
+          decoded['ok'] == true) {
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString();
+      }
+    } catch (e) {
+      _lastError = e.toString();
+      debugPrint('HostingerApiClient.verifyOrderPayment error: $e');
+    }
+    return null;
+  }
+
+  Future<bool> _postAdminAction(String action, Map<String, dynamic> payload) async {
     if (isTestEnvironment) return true;
     try {
       final response = await http
           .post(
-            _buildUri('admin_settings'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'settings': settings}),
+            _buildUri(action),
+            headers: _buildAdminHeaders(json: true),
+            body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401) {
+        _adminToken = null;
+        return false;
+      }
       return response.statusCode == 200;
     } catch (e) {
-      debugPrint('HostingerApiClient.savePlatformSettings error: $e');
+      debugPrint('HostingerApiClient.$action error: $e');
       return false;
     }
   }
+
+  /// Save platform settings (Protected action)
+  Future<bool> savePlatformSettings(Map<String, dynamic> settings) =>
+      _postAdminAction('admin_settings', {'settings': settings});
+
+  /// Save or update a marketplace category in MySQL (Admin Only)
+  Future<bool> saveCategory(Map<String, dynamic> category) =>
+      _postAdminAction('admin_save_category', {'category': category});
+
+  /// Delete a marketplace category from MySQL (Admin Only)
+  Future<bool> deleteCategory(String categoryId) =>
+      _postAdminAction('admin_delete_category', {'id': categoryId});
+
+  /// Save or toggle a promotion campaign in MySQL (Admin Only)
+  Future<bool> savePromotion(Map<String, dynamic> promotion) =>
+      _postAdminAction('admin_save_promotion', {'promotion': promotion});
+
+  /// Delete a promotion campaign from MySQL (Admin Only)
+  Future<bool> deletePromotion(String promotionId) =>
+      _postAdminAction('admin_delete_promotion', {'id': promotionId});
 }

@@ -233,6 +233,16 @@ class VendorOrderDetailScreen extends StatelessWidget {
   }
 
   Widget _buildPaymentSummaryCard(BuildContext context, MarketplaceOrder liveOrder) {
+    final methodLabel = liveOrder.paymentMethod.toLowerCase() == 'easypaisa'
+        ? 'EasyPaisa'
+        : (liveOrder.paymentMethod.toLowerCase() == 'jazzcash'
+            ? 'JazzCash'
+            : liveOrder.paymentMethod.replaceAll('_', ' ').toUpperCase());
+    final payStatusLower = liveOrder.paymentStatus.toLowerCase();
+    final Color statusColor = payStatusLower == 'verified' || payStatusLower == 'paid'
+        ? const Color(0xFF15803D)
+        : (payStatusLower == 'rejected' ? AppColors.error : const Color(0xFFD97706));
+
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -245,11 +255,37 @@ class VendorOrderDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Payment & Bill Details',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Payment & Bill Details',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: statusColor.withAlpha(25),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    liveOrder.paymentStatus.replaceAll('_', ' ').toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
+            _buildPriceRow('Payment Method', methodLabel),
+            if (liveOrder.paymentTid != null && liveOrder.paymentTid!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _buildPriceRow('Transaction ID (TID)', liveOrder.paymentTid!),
+            ],
+            const SizedBox(height: 6),
             _buildPriceRow('Items Subtotal', 'PKR ${liveOrder.subtotal.toStringAsFixed(0)}'),
             const SizedBox(height: 6),
             _buildPriceRow('Delivery Fee', 'PKR ${liveOrder.deliveryFee.toStringAsFixed(0)}'),
@@ -260,7 +296,7 @@ class VendorOrderDetailScreen extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Total Collectable',
+                  'Total Amount',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 Text(
@@ -273,6 +309,128 @@ class VendorOrderDetailScreen extends StatelessWidget {
                 ),
               ],
             ),
+            if (liveOrder.paymentProofUrl != null && liveOrder.paymentProofUrl!.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Customer Payment Screenshot',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.black87),
+              ),
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (dCtx) => Dialog(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.network(
+                            liveOrder.paymentProofUrl!,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text('Unable to load payment proof image'),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(dCtx),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    height: 150,
+                    width: double.infinity,
+                    child: Image.network(
+                      liveOrder.paymentProofUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: Colors.grey.shade100,
+                        alignment: Alignment.center,
+                        child: Text(
+                          'Proof: ${liveOrder.paymentProofUrl}',
+                          style: const TextStyle(fontSize: 11, color: Colors.black54),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (payStatusLower == 'pending_verification' ||
+                (liveOrder.paymentTid != null && liveOrder.paymentTid!.isNotEmpty)) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: payStatusLower == 'rejected'
+                          ? null
+                          : () async {
+                              final ok = await VendorDemoController.instance.verifyOrderPayment(
+                                liveOrder.id,
+                                'rejected',
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(ok
+                                        ? 'Payment marked REJECTED'
+                                        : 'Failed to update payment status'),
+                                    backgroundColor: ok ? AppColors.error : Colors.black87,
+                                  ),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('Reject Payment', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF15803D),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: payStatusLower == 'verified'
+                          ? null
+                          : () async {
+                              final ok = await VendorDemoController.instance.verifyOrderPayment(
+                                liveOrder.id,
+                                'verified',
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(ok
+                                        ? 'Payment VERIFIED successfully!'
+                                        : 'Failed to verify payment'),
+                                    backgroundColor: ok ? const Color(0xFF15803D) : AppColors.error,
+                                  ),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.verified_rounded, size: 16),
+                      label: const Text('Verify Payment', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

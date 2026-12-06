@@ -23,19 +23,35 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   @override
   void initState() {
     super.initState();
+    final riderProfile = AuthService.instance.currentProfile;
+    if (riderProfile != null &&
+        riderProfile.role == UserRole.rider &&
+        !riderProfile.id.startsWith('demo-role-') &&
+        !HostingerApiClient.instance.isTestEnvironment) {
+      RiderDemoController.instance.syncFromUserProfile(riderProfile, notify: false);
+    }
     MarketplaceDataService.instance.notificationController.initSession(
-      userId: 'usr_rider_1',
+      userId: riderProfile?.id ?? 'usr_rider_1',
       role: 'rider',
     );
     _initRiderTracking();
   }
 
   void _initRiderTracking() {
+    final riderProfile = AuthService.instance.currentProfile;
+    final isRealRider = riderProfile != null && !riderProfile.id.startsWith('demo-role-');
+    if (isRealRider &&
+        !HostingerApiClient.instance.isTestEnvironment &&
+        MarketplaceDataService.instance.locationService is DemoLocationService) {
+      MarketplaceDataService.instance.initialize(isDemoMode: false);
+    }
+
     final tracker = MarketplaceDataService.instance.riderLocationTracker;
     final ctrl = RiderDemoController.instance;
+    final trackingRiderId = riderProfile?.id ?? 'RIDER-DEMO-001';
 
     if (ctrl.isOnline) {
-      tracker.startTracking('RIDER-DEMO-001');
+      tracker.startTracking(trackingRiderId);
       if (!HostingerApiClient.instance.isTestEnvironment) {
         unawaited(ctrl.updateRiderGpsAndBroadcast());
       }
@@ -68,9 +84,13 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: RiderDemoController.instance,
+      animation: Listenable.merge([
+        RiderDemoController.instance,
+        LocaleController.instance,
+      ]),
       builder: (context, _) {
         final ctrl = RiderDemoController.instance;
+        final l10n = LocaleController.instance;
 
         return Scaffold(
           backgroundColor: const Color(0xFFFAF6F0),
@@ -87,26 +107,26 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
             currentIndex: _currentIndex,
             onDestinationSelected: (index) => setState(() => _currentIndex = index),
             destinations: [
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.radar_outlined,
                 activeIcon: Icons.radar,
-                label: 'Radar',
+                label: l10n.tr('nav_radar'),
               ),
               MarketplaceNavDestination(
                 icon: Icons.two_wheeler_outlined,
                 activeIcon: Icons.two_wheeler,
-                label: 'Deliveries',
+                label: l10n.tr('nav_deliveries'),
                 badgeCount: ctrl.offeredAssignments.isNotEmpty ? ctrl.offeredAssignments.length : null,
               ),
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.payments_outlined,
                 activeIcon: Icons.payments,
-                label: 'Earnings',
+                label: l10n.tr('nav_earnings'),
               ),
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.person_outline,
                 activeIcon: Icons.person,
-                label: 'Profile',
+                label: l10n.tr('nav_profile'),
               ),
             ],
           ),
@@ -248,8 +268,12 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
               onChanged: (val) {
                 ctrl.toggleOnlineStatus(val);
                 final tracker = MarketplaceDataService.instance.riderLocationTracker;
+                final trackingRiderId = AuthService.instance.currentProfile?.id ?? 'RIDER-DEMO-001';
                 if (val) {
-                  tracker.startTracking('RIDER-DEMO-001');
+                  tracker.startTracking(trackingRiderId);
+                  if (!HostingerApiClient.instance.isTestEnvironment) {
+                    unawaited(ctrl.updateRiderGpsAndBroadcast());
+                  }
                 } else {
                   tracker.stopTracking();
                 }
@@ -385,7 +409,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           children: [
             Expanded(
               child: VendorQuickActionButton(
-                label: 'Deliveries Hub',
+                label: LocaleController.instance.tr('rider_deliveries_hub'),
                 icon: Icons.two_wheeler,
                 badgeCount: offeredCount > 0 ? offeredCount : null,
                 onTap: () => setState(() => _currentIndex = 1),
@@ -394,7 +418,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: VendorQuickActionButton(
-                label: 'My Earnings',
+                label: LocaleController.instance.tr('rider_my_earnings'),
                 icon: Icons.account_balance_wallet_outlined,
                 onTap: () => setState(() => _currentIndex = 2),
               ),
@@ -570,7 +594,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       );
                     },
                     icon: const Icon(Icons.navigation_outlined, size: 16),
-                    label: const Text('Open Route', style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: Text(LocaleController.instance.tr('rider_open_route'), style: const TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),

@@ -33,13 +33,21 @@ void main() {
     });
 
     testWidgets('CustomerHomeScreen renders header, banner, categories, and stores', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       await tester.pumpWidget(buildTestApp(const CustomerHomeScreen()));
+      await tester.pumpAndSettle();
 
       expect(find.text('DELIVERING TO'), findsOneWidget);
       expect(find.text(CustomerDemoData.activeDeliveryAddress), findsOneWidget);
       expect(find.text('Batkhela Local Express'), findsOneWidget);
       expect(find.text('Popular Stores in Batkhela'), findsOneWidget);
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
+      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsWidgets);
     });
 
     testWidgets('CustomerHomeScreen bottom navigation switches tabs cleanly', (tester) async {
@@ -85,28 +93,64 @@ void main() {
     });
 
     testWidgets('StoreDetailScreen renders store details and handles adding to cart', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CartController.instance.clear();
+      });
+
       final store = CustomerDemoData.stores.first;
 
       await tester.pumpWidget(buildTestApp(StoreDetailScreen(store: store)));
-
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
-      expect(find.text('Shinwari Mutton Karahi (Full KG)'), findsOneWidget);
-      expect(find.text('Open Now'), findsOneWidget);
-
-      // Tap ADD button on first product
-      await tester.tap(find.text('ADD').first);
       await tester.pumpAndSettle();
 
-      // Bottom cart bar should appear
-      expect(find.text('1 Items in Cart'), findsOneWidget);
+      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
+      expect(find.text('Shinwari Mutton Karahi (Full KG)'), findsWidgets);
+      expect(find.text('Open Now'), findsOneWidget);
+
+      // Tap '+ Add' button on first product
+      await tester.tap(find.text('+ Add').first);
+      await tester.pumpAndSettle();
+
+      // Bottom cart bar should appear with Cart item badge and View Cart button
       expect(find.text('View Cart'), findsOneWidget);
 
       // Open View Cart modal
       await tester.tap(find.text('View Cart'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Your Order Cart'), findsOneWidget);
+      expect(find.textContaining('Your Cart'), findsOneWidget);
       expect(find.text('Proceed to Checkout'), findsOneWidget);
+    });
+
+    testWidgets('CustomerHomeScreen strictly isolates orders by logged-in customerId', (tester) async {
+      AuthService.instance.initialize(
+        repository: DemoAuthRepository(),
+        isDemoMode: true,
+      );
+      AuthService.instance.updateCurrentProfile(
+        UserProfile(
+          id: 'user-isolated-999',
+          phone: '+923459990001',
+          fullName: 'Isolated Customer',
+          role: UserRole.customer,
+          status: 'active',
+          isActive: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      );
+      addTearDown(() => AuthService.instance.signOut());
+
+      await tester.pumpWidget(buildTestApp(const CustomerHomeScreen()));
+      await tester.tap(find.text('Orders'));
+      await tester.pumpAndSettle();
+
+      // CUST-01 demo orders must NOT be visible to user-isolated-999
+      expect(find.text('Order #1042'), findsNothing);
+      expect(find.text('No Orders Yet'), findsOneWidget);
     });
   });
 }

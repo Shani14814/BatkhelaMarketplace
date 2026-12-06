@@ -92,30 +92,55 @@ class AuthService {
       return 'Too many attempts. Please wait a moment before trying again.';
     }
 
-    if (str.contains('invalid login credentials') || str.contains('invalid_grant')) {
-      return 'Invalid credentials. Please verify your details and try again.';
+    if (str.contains('invalid login credentials') ||
+        str.contains('invalid_grant') ||
+        str.contains('invalid administrator') ||
+        str.contains('invalid_credentials')) {
+      return 'Invalid administrator email or password. Please verify your details and try again.';
     }
 
     return 'Unable to process your request. Please check your network and try again.';
   }
 
-  /// Send Phone OTP
-  Future<bool> sendPhoneOtp(String phone) async {
+  /// Send OTP via WhatsApp Click-to-Verify or Email OTP
+  Future<bool> sendPhoneOtp(
+    String phone, {
+    String channel = 'whatsapp',
+    String? email,
+  }) async {
     isLoadingNotifier.value = true;
     errorNotifier.value = null;
     try {
-      final res = await HostingerApiClient.instance.sendPhoneOtp(phone);
+      final res = await HostingerApiClient.instance.sendPhoneOtp(
+        phone,
+        channel: channel,
+        email: email,
+      );
       if (res != null && res['ok'] == true) {
         lastOtpDataNotifier.value = res;
+      } else if (res != null && res['ok'] == false) {
+        isLoadingNotifier.value = false;
+        errorNotifier.value = res['error']?.toString() ?? 'Unable to send verification code.';
+        return false;
       } else {
+        // Production / release builds NEVER synthesize a fallback OTP code.
+        if (kReleaseMode || !_isDemoMode || !HostingerApiClient.instance.isTestEnvironment) {
+          isLoadingNotifier.value = false;
+          errorNotifier.value = 'Unable to send verification code. Please check your internet connection and try again.';
+          return false;
+        }
         lastOtpDataNotifier.value = {
           'ok': true,
           'otp_code': '123456',
           'phone': phone,
-          'whatsapp_url': 'https://api.whatsapp.com/send?phone=${phone.replaceAll(RegExp(r'\D'), '')}&text=Your+verification+code+is+123456',
+          'channel': channel,
+          if (channel == 'whatsapp')
+            'whatsapp_verify_url':
+                'https://wa.me/923451234567?text=${Uri.encodeComponent('Verify Batkhela account for $phone')}',
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
         };
       }
-      await _repository.sendPhoneOtp(phone);
+      await _repository.sendPhoneOtp(phone, channel: channel, email: email);
       isLoadingNotifier.value = false;
       return true;
     } catch (e) {
@@ -140,6 +165,10 @@ class AuthService {
       isLoadingNotifier.value = false;
       if (profile != null) {
         currentProfileNotifier.value = profile;
+        await HostingerApiClient.instance.persistSession(
+          token: HostingerApiClient.instance.authToken,
+          profile: profile,
+        );
       }
       return profile;
     } catch (e) {
@@ -149,9 +178,69 @@ class AuthService {
     }
   }
 
-  /// Update locally cached profile info (e.g., after onboarding profile setup)
+  /// Update locally cached & persisted profile info
   void updateCurrentProfile(UserProfile profile) {
     currentProfileNotifier.value = profile;
+    if (_repository is DemoAuthRepository) {
+      (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+    }
+    unawaited(
+      HostingerApiClient.instance.persistSession(
+        token: HostingerApiClient.instance.authToken,
+        profile: profile,
+      ),
+    );
+  }
+
+  /// Restore persisted JWT and user profile across app restarts / web reloads
+  Future<UserProfile?> restoreSession({bool verifyWithServer = true}) async {
+    final restored = await HostingerApiClient.instance.restorePersistedSession();
+    final token = restored.token;
+    final profile = restored.profile;
+
+    if (profile == null || token == null || token.isEmpty) {
+      return null;
+    }
+
+    // Never restore demo personas in release builds
+    if (kReleaseMode && profile.id.startsWith('demo-role-')) {
+      await signOut();
+      return null;
+    }
+
+    if (_repository is DemoAuthRepository) {
+      (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+    }
+    currentProfileNotifier.value = profile;
+
+    if (verifyWithServer && !HostingerApiClient.instance.isTestEnvironment) {
+      await refreshProfileFromServer();
+    }
+    return currentProfileNotifier.value;
+  }
+
+  /// Fetch authoritative profile, role, store_id, and approval status from backend
+  Future<UserProfile?> refreshProfileFromServer() async {
+    final res = await HostingerApiClient.instance.fetchMyProfile();
+    if (res == null) return currentProfileNotifier.value;
+    if (res['unauthorized'] == true) {
+      await signOut();
+      return null;
+    }
+    if (res['ok'] == true && res['user'] is Map) {
+      final userMap = Map<String, dynamic>.from(res['user'] as Map);
+      final updated = UserProfile.fromJson(userMap);
+      currentProfileNotifier.value = updated;
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(updated);
+      }
+      await HostingerApiClient.instance.persistSession(
+        token: HostingerApiClient.instance.authToken,
+        profile: updated,
+      );
+      return updated;
+    }
+    return currentProfileNotifier.value;
   }
 
   /// Sign In with Email & Password
@@ -169,6 +258,10 @@ class AuthService {
       isLoadingNotifier.value = false;
       if (profile != null) {
         currentProfileNotifier.value = profile;
+        await HostingerApiClient.instance.persistSession(
+          token: HostingerApiClient.instance.authToken,
+          profile: profile,
+        );
       }
       return profile;
     } catch (e) {
@@ -197,13 +290,15 @@ class AuthService {
     }
   }
 
-  /// Sign out
+  /// Sign out and purge persisted JWT & local session
   Future<void> signOut() async {
     isLoadingNotifier.value = true;
     try {
       await RealtimeSubscriptionManager.instance.cancelAll();
       await _repository.signOut();
+      await HostingerApiClient.instance.clearPersistedSession();
       currentProfileNotifier.value = null;
+      lastOtpDataNotifier.value = null;
       errorNotifier.value = null;
     } finally {
       isLoadingNotifier.value = false;

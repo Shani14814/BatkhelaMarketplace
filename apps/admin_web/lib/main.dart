@@ -57,6 +57,8 @@ void main() async {
     MarketplaceDataService.instance.initialize(isDemoMode: true);
   }
 
+  await AuthService.instance.restoreSession(verifyWithServer: true);
+
   runApp(const BatkhelaAdminApp());
 }
 

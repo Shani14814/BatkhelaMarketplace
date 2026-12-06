@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/vendor_demo_data.dart';
+import '../../widgets/language_selector_sheet.dart';
 
 class VendorMoreView extends StatelessWidget {
   const VendorMoreView({super.key});
@@ -8,7 +9,10 @@ class VendorMoreView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: VendorDemoController.instance,
+      animation: Listenable.merge([
+        VendorDemoController.instance,
+        LocaleController.instance,
+      ]),
       builder: (context, _) {
         final ctrl = VendorDemoController.instance;
 
@@ -253,6 +257,33 @@ class VendorMoreView extends StatelessWidget {
   }
 
   Widget _buildAnalyticsSection(BuildContext context, VendorDemoController ctrl) {
+    final validOrders = ctrl.storeOrders
+        .where((o) => o.status != OrderStatus.cancelled)
+        .toList();
+    final totalRevenue = validOrders.fold(0.0, (sum, o) => sum + o.subtotal);
+    final avgOrderValue = validOrders.isEmpty ? 0.0 : totalRevenue / validOrders.length;
+    final totalItemsSold = validOrders.fold(
+      0,
+      (sum, o) => sum + o.items.fold(0, (iSum, item) => iSum + item.quantity),
+    );
+    final commissionPct = CartController.instance.defaultCommissionPercent;
+    final estimatedCommission = totalRevenue * (commissionPct / 100.0);
+
+    final itemStats = <String, ({int orders, int qty, double revenue})>{};
+    for (final ord in validOrders) {
+      for (final item in ord.items) {
+        final prev = itemStats[item.productName];
+        itemStats[item.productName] = (
+          orders: (prev?.orders ?? 0) + 1,
+          qty: (prev?.qty ?? 0) + item.quantity,
+          revenue: (prev?.revenue ?? 0.0) + item.totalPrice,
+        );
+      }
+    }
+    final topEntries = itemStats.entries.toList()
+      ..sort((a, b) => b.value.revenue.compareTo(a.value.revenue));
+    final topThree = topEntries.take(3).toList();
+
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -290,9 +321,15 @@ class VendorMoreView extends StatelessWidget {
                       children: [
                         const Text('Avg Order Value', style: TextStyle(fontSize: 11, color: Colors.black54)),
                         const SizedBox(height: 4),
-                        const Text('PKR 1,740', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                        Text(
+                          'PKR ${avgOrderValue.toStringAsFixed(0)}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        ),
                         const SizedBox(height: 2),
-                        Text('+12% vs last week', style: TextStyle(fontSize: 10, color: Colors.green.shade700, fontWeight: FontWeight.bold)),
+                        Text(
+                          '${validOrders.length} active store orders',
+                          style: TextStyle(fontSize: 10, color: Colors.green.shade700, fontWeight: FontWeight.bold),
+                        ),
                       ],
                     ),
                   ),
@@ -310,9 +347,15 @@ class VendorMoreView extends StatelessWidget {
                       children: [
                         const Text('Total Items Sold', style: TextStyle(fontSize: 11, color: Colors.black54)),
                         const SizedBox(height: 4),
-                        const Text('38 Items', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.indigo)),
+                        Text(
+                          '$totalItemsSold Items',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.indigo),
+                        ),
                         const SizedBox(height: 2),
-                        Text('Batkhela Lunch Peak', style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
+                        Text(
+                          'Est. fee (${commissionPct.toStringAsFixed(1)}%): PKR ${estimatedCommission.toStringAsFixed(0)}',
+                          style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                        ),
                       ],
                     ),
                   ),
@@ -325,9 +368,21 @@ class VendorMoreView extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             const SizedBox(height: 8),
-            _buildTopItemRow('1. Shinwari Mutton Karahi', '14 orders', 'PKR 30,100'),
-            _buildTopItemRow('2. Dumba Namkeen Tikka', '11 orders', 'PKR 6,380'),
-            _buildTopItemRow('3. Peshawari Chapli Kabab', '8 orders', 'PKR 1,440'),
+            if (topThree.isEmpty)
+              Text(
+                'No synced item sales yet for ${ctrl.store.name}.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              )
+            else
+              ...topThree.asMap().entries.map((entry) {
+                final rank = entry.key + 1;
+                final item = entry.value;
+                return _buildTopItemRow(
+                  '$rank. ${item.key}',
+                  '${item.value.qty} sold',
+                  'PKR ${item.value.revenue.toStringAsFixed(0)}',
+                );
+              }),
           ],
         ),
       ),
@@ -373,14 +428,16 @@ class VendorMoreView extends StatelessWidget {
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
           ListTile(
             leading: const Icon(Icons.language, color: AppColors.primary),
-            title: const Text('Language / زبان', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-            subtitle: const Text('English / اردو / پښتو', style: TextStyle(fontSize: 12)),
-            trailing: const Text('English', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Vendor portal localization settings')),
-              );
-            },
+            title: Text(LocaleController.instance.tr('lang_title'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            subtitle: Text(
+              LocaleController.instance.isUrdu ? LocaleController.instance.tr('lang_current_ur') : LocaleController.instance.tr('lang_current_en'),
+              style: const TextStyle(fontSize: 12),
+            ),
+            trailing: Text(
+              LocaleController.instance.currentLanguageLabel,
+              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+            ),
+            onTap: () => showAppLanguageSelector(context),
           ),
         ],
       ),

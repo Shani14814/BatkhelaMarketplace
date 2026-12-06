@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart' hide RiderProfile;
 import '../../data/rider_demo_data.dart';
+import '../../widgets/language_selector_sheet.dart';
 
 class RiderProfileView extends StatelessWidget {
   const RiderProfileView({super.key});
@@ -8,7 +9,10 @@ class RiderProfileView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: RiderDemoController.instance,
+      animation: Listenable.merge([
+        RiderDemoController.instance,
+        LocaleController.instance,
+      ]),
       builder: (context, _) {
         final ctrl = RiderDemoController.instance;
         final profile = ctrl.profile;
@@ -239,14 +243,16 @@ class RiderProfileView extends StatelessWidget {
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.language, color: AppColors.primary),
-            title: const Text('Language Preference', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            subtitle: const Text('English / اردو / پښتو', style: TextStyle(fontSize: 11)),
-            trailing: const Text('English', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Rider app localization settings')),
-              );
-            },
+            title: Text(LocaleController.instance.tr('lang_preference'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            subtitle: Text(
+              LocaleController.instance.isUrdu ? LocaleController.instance.tr('lang_current_ur') : LocaleController.instance.tr('lang_current_en'),
+              style: const TextStyle(fontSize: 11),
+            ),
+            trailing: Text(
+              LocaleController.instance.currentLanguageLabel,
+              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+            ),
+            onTap: () => showAppLanguageSelector(context),
           ),
         ],
       ),

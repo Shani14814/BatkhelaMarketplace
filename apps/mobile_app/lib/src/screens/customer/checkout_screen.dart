@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/customer_demo_data.dart';
 import '../../data/rider_demo_data.dart';
@@ -10,7 +12,12 @@ import 'order_confirmation_screen.dart';
 
 /// Soft, Clean, Clutter-Free Checkout & Exact GPS Pin Picker Screen
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  final Future<Uint8List?> Function()? testProofPicker;
+
+  const CheckoutScreen({
+    super.key,
+    @visibleForTesting this.testProofPicker,
+  });
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -28,8 +35,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   double _selectedLat = 34.6186;
   double _selectedLng = 71.9723;
   bool _isDetectingExactLocation = false;
-  String _paymentMethod = 'cash_on_delivery';
+  String _paymentMethod = 'jazzcash';
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _tidController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
+  Uint8List? _paymentProofBytes;
+  String? _paymentProofFileName;
+  String? _uploadedPaymentProofUrl;
   bool _isPlacingOrder = false;
 
   static const List<Map<String, dynamic>> _quickLocations = [
@@ -69,6 +81,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void initState() {
     super.initState();
     LiveSyncController.instance.startLiveSync();
+    _syncDeliveryFeeWithDistance();
     if (!HostingerApiClient.instance.isTestEnvironment) {
       unawaited(_fetchCustomerExactGpsLocation());
     }
@@ -77,7 +90,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void dispose() {
     _notesController.dispose();
+    _tidController.dispose();
     super.dispose();
+  }
+
+  DemoStore _resolveActiveStore() {
+    final vendorId = CartController.instance.currentVendorId ?? '';
+    return CustomerDemoData.stores.firstWhere(
+      (s) => s.id == vendorId,
+      orElse: () => CustomerDemoData.stores.first,
+    );
+  }
+
+  void _syncDeliveryFeeWithDistance() {
+    final store = _resolveActiveStore();
+    CartController.instance.updateDeliveryCoordinates(
+      storeLat: store.lat,
+      storeLng: store.lng,
+      customerLat: _selectedLat,
+      customerLng: _selectedLng,
+    );
   }
 
   String _cleanAddressDisplay(String raw) {
@@ -102,6 +134,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _selectedAddress = resolvedAddr;
           CustomerDemoData.activeDeliveryAddress = resolvedAddr;
         });
+        _syncDeliveryFeeWithDistance();
       }
     } finally {
       if (mounted) {
@@ -219,6 +252,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             _selectedLng = lng;
                             CustomerDemoData.activeDeliveryAddress = addr;
                           });
+                          _syncDeliveryFeeWithDistance();
                           Navigator.pop(ctx);
                         },
                       );
@@ -242,9 +276,60 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
+    final currentUser = AuthService.instance.currentProfile;
+    if (currentUser == null && !HostingerApiClient.instance.isTestEnvironment) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in before placing an order.')),
+      );
+      return;
+    }
+
+    final tid = _tidController.text.trim();
+    if (tid.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.error,
+          content: Text('Please enter your JazzCash/EasyPaisa Transaction ID (TID).'),
+        ),
+      );
+      return;
+    }
+    if (_paymentProofBytes == null &&
+        (_uploadedPaymentProofUrl == null || _uploadedPaymentProofUrl!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.error,
+          content: Text('Please attach your payment screenshot before placing the order.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isPlacingOrder = true);
 
-    final currentUserId = AuthService.instance.currentProfile?.id ?? 'usr_customer_1';
+    String? proofUrl = _uploadedPaymentProofUrl;
+    if (_paymentProofBytes != null && (proofUrl == null || proofUrl.isEmpty)) {
+      try {
+        proofUrl = await HostingerApiClient.instance.uploadImage(
+          bytes: _paymentProofBytes!,
+          folder: 'payments',
+          fileName: _paymentProofFileName ?? 'payment_proof.jpg',
+        );
+        _uploadedPaymentProofUrl = proofUrl;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isPlacingOrder = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Payment screenshot upload failed: $e'),
+          ),
+        );
+        return;
+      }
+    }
+
+    final currentUserId = currentUser?.id ?? 'usr_customer_1';
     final vendorId = cart.currentVendorId ?? 'store-1';
     final orderItems = cart.items.map((i) {
       return OrderItem(
@@ -271,7 +356,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       totalAmount: cart.totalAmount,
       status: OrderStatus.placed,
       paymentMethod: _paymentMethod,
-      paymentStatus: _paymentMethod == 'cash_on_delivery' ? 'pending' : 'paid',
+      paymentStatus: 'pending_verification',
+      paymentTid: tid,
+      paymentProofUrl: proofUrl,
+      distanceKm: cart.estimatedDistanceKm,
       deliveryAddress: _cleanAddressDisplay(_selectedAddress),
       deliveryLat: _selectedLat,
       deliveryLng: _selectedLng,
@@ -282,22 +370,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       createdAt: DateTime.now(),
     );
 
-    CustomerDemoData.addPlacedOrder(newOrder);
-    VendorDemoController.instance.orders.insert(0, newOrder);
+    final serverResult = await HostingerApiClient.instance.placeOrderWithResult(newOrder);
+    if (!HostingerApiClient.instance.isTestEnvironment &&
+        (serverResult == null || serverResult['ok'] != true)) {
+      if (!mounted) return;
+      setState(() => _isPlacingOrder = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.error,
+          content: Text(
+            HostingerApiClient.instance.lastError ??
+                'Unable to submit order. Please try again.',
+          ),
+        ),
+      );
+      return;
+    }
 
-    await HostingerApiClient.instance.placeOrder(newOrder);
+    final confirmedOrder = HostingerApiClient.instance.lastPlacedServerOrder ?? newOrder;
+
+    CustomerDemoData.addPlacedOrder(confirmedOrder);
+    VendorDemoController.instance.orders.insert(0, confirmedOrder);
 
     try {
-      await MarketplaceDataService.instance.orderRepo.placeOrder(newOrder);
+      await MarketplaceDataService.instance.orderRepo.placeOrder(confirmedOrder);
     } catch (_) {}
 
     try {
       await MarketplaceDataService.instance.notificationController.dispatchNotification(
-        title: 'Order #$orderNumber Placed!',
+        title: 'Order #${confirmedOrder.orderNumber ?? orderNumber} Placed!',
         body: 'Your order from ${cart.currentVendorName ?? "Store"} has been confirmed.',
         type: NotificationType.orderPlaced,
-        orderId: newOrder.id,
-        payload: {'order_id': newOrder.id},
+        orderId: confirmedOrder.id,
+        payload: {'order_id': confirmedOrder.id},
       );
     } catch (_) {}
 
@@ -309,7 +414,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     Navigator.pushReplacement<void, void>(
       context,
       MaterialPageRoute<void>(
-        builder: (context) => OrderConfirmationScreen(order: newOrder),
+        builder: (context) => OrderConfirmationScreen(order: confirmedOrder),
       ),
     );
   }
@@ -319,7 +424,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final cart = CartController.instance;
 
     return AnimatedBuilder(
-      animation: LiveSyncController.instance,
+      animation: Listenable.merge([
+        LiveSyncController.instance,
+        CartController.instance.settingsRevisionNotifier,
+        LocaleController.instance,
+      ]),
       builder: (context, _) {
         final activeOutOrder = CustomerDemoData.demoOrders
             .where((o) => o.status == OrderStatus.outForDelivery)
@@ -336,12 +445,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             elevation: 0,
             scrolledUnderElevation: 0,
             centerTitle: false,
-            title: const Column(
+            title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Checkout',
-                  style: TextStyle(
+                  LocaleController.instance.tr('checkout_title'),
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
                     color: _textDark,
@@ -349,8 +458,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ),
                 Text(
-                  'Confirm your delivery pin & payment',
-                  style: TextStyle(
+                  LocaleController.instance.tr('checkout_subtitle'),
+                  style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: _textMuted,
@@ -469,6 +578,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                   _selectedAddress = resolvedAddr;
                                   CustomerDemoData.activeDeliveryAddress = resolvedAddr;
                                 });
+                                _syncDeliveryFeeWithDistance();
                               },
                             ),
                             const SizedBox(height: 12),
@@ -553,6 +663,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                         _selectedLng = lng;
                                         CustomerDemoData.activeDeliveryAddress = addr;
                                       });
+                                      _syncDeliveryFeeWithDistance();
                                     },
                                     child: AnimatedContainer(
                                       duration: const Duration(milliseconds: 180),
@@ -714,7 +825,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 3. Soft Visual Payment Method Selector
+                      // 3. Soft Visual Payment Method Selector (JazzCash / EasyPaisa + Proof)
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -732,9 +843,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Payment Method',
-                              style: TextStyle(
+                            Text(
+                              LocaleController.instance.tr('checkout_payment_method'),
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 15.5,
                                 color: _textDark,
@@ -742,19 +853,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             ),
                             const SizedBox(height: 12),
                             _buildPaymentOptionTile(
-                              id: 'cash_on_delivery',
-                              emoji: '💵',
-                              title: 'Cash on Delivery (COD)',
-                              subtitle: 'Pay cash when your order arrives',
-                              badge: 'POPULAR',
+                              id: 'jazzcash',
+                              emoji: '🔴',
+                              title: LocaleController.instance.tr('checkout_jazzcash'),
+                              subtitle: LocaleController.instance.tr('checkout_upload_subtitle'),
+                              badge: 'INSTANT',
                             ),
                             const SizedBox(height: 10),
                             _buildPaymentOptionTile(
-                              id: 'jazzcash_easypaisa',
-                              emoji: '📱',
-                              title: 'JazzCash / Easypaisa',
-                              subtitle: 'Instant mobile wallet transfer',
+                              id: 'easypaisa',
+                              emoji: '🟢',
+                              title: LocaleController.instance.tr('checkout_easypaisa'),
+                              subtitle: LocaleController.instance.tr('checkout_upload_subtitle'),
                             ),
+                            const SizedBox(height: 14),
+                            _buildWalletTransferInstructions(cart),
                           ],
                         ),
                       ),
@@ -895,9 +1008,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                       const Icon(Icons.check_circle_outline_rounded, size: 20),
                                       const SizedBox(width: 8),
                                       Text(
-                                        _paymentMethod == 'cash_on_delivery'
-                                            ? 'Place Order (COD)'
-                                            : 'Place Order (Wallet)',
+                                        _paymentMethod == 'easypaisa'
+                                            ? 'Place Order (EasyPaisa)'
+                                            : 'Place Order (JazzCash)',
                                         style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w900,
@@ -931,6 +1044,193 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _pickPaymentProof(ImageSource source) async {
+    try {
+      if (widget.testProofPicker != null) {
+        final testBytes = await widget.testProofPicker!();
+        if (testBytes != null && testBytes.isNotEmpty && mounted) {
+          setState(() {
+            _paymentProofBytes = testBytes;
+            _paymentProofFileName = 'payment_proof.png';
+            _uploadedPaymentProofUrl = null;
+          });
+        }
+        return;
+      }
+      final picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 85,
+      );
+      if (picked != null && mounted) {
+        final bytes = await picked.readAsBytes();
+        setState(() {
+          _paymentProofBytes = bytes;
+          _paymentProofFileName = picked.name;
+          _uploadedPaymentProofUrl = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to pick payment screenshot: $e')),
+        );
+      }
+    }
+  }
+
+  Widget _buildWalletTransferInstructions(CartController cart) {
+    final isEasyPaisa = _paymentMethod == 'easypaisa';
+    final walletName = isEasyPaisa ? 'EasyPaisa' : 'JazzCash';
+    final accountTitle = isEasyPaisa ? cart.easypaisaTitle : cart.jazzcashTitle;
+    final accountNumber = isEasyPaisa ? cart.easypaisaNumber : cart.jazzcashNumber;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _bgCream,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _softBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Send PKR ${cart.totalAmount.toStringAsFixed(0)} to $walletName Account:',
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: _textDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _softBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        accountTitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        accountNumber,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: _brandRed,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: accountNumber));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('$walletName number copied: $accountNumber'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: const Text(
+                    'Copy',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _tidController,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _textDark),
+            decoration: InputDecoration(
+              labelText: '$walletName Transaction ID (TID) *',
+              hintText: 'e.g. 9876543210',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _softBorder),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isPlacingOrder ? null : () => _pickPaymentProof(ImageSource.gallery),
+                  icon: Icon(
+                    _paymentProofBytes != null ? Icons.check_circle_rounded : Icons.upload_file_rounded,
+                    size: 18,
+                    color: _paymentProofBytes != null ? const Color(0xFF15803D) : _brandRed,
+                  ),
+                  label: Text(
+                    _paymentProofBytes != null
+                        ? 'Screenshot Attached (${_paymentProofFileName ?? "receipt"})'
+                        : 'Attach Payment Screenshot *',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: _paymentProofBytes != null ? const Color(0xFF15803D) : _brandRed,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: BorderSide(
+                      color: _paymentProofBytes != null ? const Color(0xFF15803D) : _softBorder,
+                    ),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  ),
+                ),
+              ),
+              if (widget.testProofPicker == null) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Camera',
+                  onPressed: _isPlacingOrder ? null : () => _pickPaymentProof(ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_outlined, color: _brandRed),
+                ),
+              ],
+            ],
+          ),
+          if (_paymentProofBytes != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                _paymentProofBytes!,
+                height: 110,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

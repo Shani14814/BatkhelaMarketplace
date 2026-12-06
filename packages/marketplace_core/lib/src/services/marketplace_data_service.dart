@@ -33,6 +33,7 @@ import '../repositories/supabase/supabase_notification_repository.dart';
 
 import 'location/location_service.dart';
 import 'location/demo_location_service.dart';
+import 'location/native_location_service.dart';
 import 'location/rider_location_tracker.dart';
 
 import 'notification/push_notification_adapter.dart';
@@ -106,7 +107,7 @@ class MarketplaceDataService {
       adminRepo = customAdminRepo ?? SupabaseAdminRepository();
       storageRepo = customStorageRepo ?? SupabaseStorageRepository();
       notificationRepo = customNotificationRepo ?? SupabaseNotificationRepository();
-      locationService = customLocationService ?? DemoLocationService();
+      locationService = customLocationService ?? NativeLocationService();
       pushAdapter = customPushAdapter ?? DemoPushNotificationAdapter();
     }
 

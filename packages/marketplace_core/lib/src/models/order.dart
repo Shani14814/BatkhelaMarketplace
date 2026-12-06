@@ -122,6 +122,9 @@ class MarketplaceOrder {
   final OrderStatus status;
   final String paymentMethod;
   final String paymentStatus;
+  final String? paymentTid;
+  final String? paymentProofUrl;
+  final double? distanceKm;
   final String deliveryAddress;
   final double? deliveryLat;
   final double? deliveryLng;
@@ -145,8 +148,11 @@ class MarketplaceOrder {
     this.platformFee = 0.0,
     required this.totalAmount,
     required this.status,
-    this.paymentMethod = 'cash_on_delivery',
-    this.paymentStatus = 'pending',
+    this.paymentMethod = 'jazzcash',
+    this.paymentStatus = 'pending_verification',
+    this.paymentTid,
+    this.paymentProofUrl,
+    this.distanceKm,
     required this.deliveryAddress,
     this.deliveryLat,
     this.deliveryLng,
@@ -163,6 +169,11 @@ class MarketplaceOrder {
 
   MarketplaceOrder copyWith({
     OrderStatus? status,
+    String? paymentMethod,
+    String? paymentStatus,
+    String? paymentTid,
+    String? paymentProofUrl,
+    double? distanceKm,
     String? deliveryAddress,
     double? deliveryLat,
     double? deliveryLng,
@@ -183,8 +194,11 @@ class MarketplaceOrder {
       platformFee: platformFee,
       totalAmount: totalAmount,
       status: status ?? this.status,
-      paymentMethod: paymentMethod,
-      paymentStatus: paymentStatus,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      paymentTid: paymentTid ?? this.paymentTid,
+      paymentProofUrl: paymentProofUrl ?? this.paymentProofUrl,
+      distanceKm: distanceKm ?? this.distanceKm,
       deliveryAddress: deliveryAddress ?? this.deliveryAddress,
       deliveryLat: deliveryLat ?? this.deliveryLat,
       deliveryLng: deliveryLng ?? this.deliveryLng,
@@ -218,8 +232,11 @@ class MarketplaceOrder {
       platformFee: (json['platform_fee'] as num?)?.toDouble() ?? 0.0,
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
       status: OrderStatus.fromString(json['status'] as String? ?? 'placed'),
-      paymentMethod: json['payment_method'] as String? ?? 'cash_on_delivery',
-      paymentStatus: json['payment_status'] as String? ?? 'pending',
+      paymentMethod: json['payment_method'] as String? ?? 'jazzcash',
+      paymentStatus: json['payment_status'] as String? ?? 'pending_verification',
+      paymentTid: json['payment_tid'] as String?,
+      paymentProofUrl: json['payment_proof_url'] as String?,
+      distanceKm: (json['distance_km'] as num?)?.toDouble(),
       deliveryAddress: json['delivery_address'] as String? ?? '',
       deliveryLat: (json['delivery_lat'] as num?)?.toDouble(),
       deliveryLng: (json['delivery_lng'] as num?)?.toDouble(),
@@ -248,6 +265,9 @@ class MarketplaceOrder {
       'status': status.toDbString(),
       'payment_method': paymentMethod,
       'payment_status': paymentStatus,
+      if (paymentTid != null) 'payment_tid': paymentTid,
+      if (paymentProofUrl != null) 'payment_proof_url': paymentProofUrl,
+      if (distanceKm != null) 'distance_km': distanceKm,
       'delivery_address': deliveryAddress,
       'delivery_lat': deliveryLat,
       'delivery_lng': deliveryLng,

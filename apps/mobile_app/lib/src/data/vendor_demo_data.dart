@@ -92,8 +92,55 @@ class VendorDemoController extends ChangeNotifier {
 
   bool get isCurrentVendorVerified => store.isVerified;
 
-  /// Switch active demo vendor store to any of the 16 Batkhela stores
+  /// Orders belonging strictly to the currently authenticated vendor's store
+  List<MarketplaceOrder> get storeOrders =>
+      orders.where((o) => o.vendorId == activeStoreId).toList();
+
+  /// Locks vendor controller strictly to the authenticated vendor's store and verification status
+  void lockToAuthenticatedStore({
+    String? storeId,
+    bool? isVerified,
+    String? applicationStatus,
+    bool notify = true,
+  }) {
+    final targetId = (storeId != null && storeId.isNotEmpty) ? storeId : activeStoreId;
+    activeStoreId = targetId;
+
+    final targetIndex = CustomerDemoData.stores.indexWhere((s) => s.id == targetId);
+    if (targetIndex != -1) {
+      final target = CustomerDemoData.stores[targetIndex];
+      store.name = target.name;
+      store.category = target.categoryName;
+      store.phone = target.phone;
+      store.address = target.address;
+      store.operatingHours = target.operatingHours;
+      store.ownerName = target.ownerName;
+      store.logoUrl = target.logoUrl ?? target.imageUrl;
+      store.bannerUrl = target.imageUrl;
+      store.isOpen = target.isOpen;
+      store.rating = target.rating;
+      store.reviewCount = target.reviewCount;
+      products
+        ..clear()
+        ..addAll(target.products);
+    }
+
+    if (isVerified != null) {
+      store.isVerified = isVerified;
+    }
+    if (applicationStatus != null && applicationStatus.isNotEmpty) {
+      store.applicationStatus = applicationStatus;
+      store.isVerified =
+          applicationStatus == 'approved' || applicationStatus == 'active';
+    }
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// Switch active demo vendor store (Debug / Demo testing only)
   void switchActiveVendorStore(String storeId) {
+    if (const bool.fromEnvironment('dart.vm.product')) return;
     final targetIndex = CustomerDemoData.stores.indexWhere((s) => s.id == storeId);
     if (targetIndex == -1) return;
     final target = CustomerDemoData.stores[targetIndex];
@@ -491,6 +538,29 @@ class VendorDemoController extends ChangeNotifier {
     _updateOrderStatus(orderId, OrderStatus.delivered);
   }
 
+  /// Verify or reject digital payment proof for an order
+  Future<bool> verifyOrderPayment(String orderId, String paymentStatus, {String? note}) async {
+    final res = await HostingerApiClient.instance.verifyOrderPayment(
+      orderId: orderId,
+      paymentStatus: paymentStatus,
+      note: note,
+    );
+    if (!HostingerApiClient.instance.isTestEnvironment && (res == null || res['ok'] != true)) {
+      return false;
+    }
+    final idx = orders.indexWhere((o) => o.id == orderId);
+    if (idx != -1) {
+      orders[idx] = orders[idx].copyWith(paymentStatus: paymentStatus);
+    }
+    final cIdx = CustomerDemoData.demoOrders.indexWhere((o) => o.id == orderId);
+    if (cIdx != -1) {
+      CustomerDemoData.demoOrders[cIdx] =
+          CustomerDemoData.demoOrders[cIdx].copyWith(paymentStatus: paymentStatus);
+    }
+    notifyListeners();
+    return true;
+  }
+
   void _updateOrderStatus(
     String orderId,
     OrderStatus newStatus, {
@@ -723,7 +793,7 @@ class VendorDemoController extends ChangeNotifier {
 
   void deleteProduct(String id) {
     products.removeWhere((p) => p.id == id);
-    HostingerApiClient.instance.deleteProduct(id);
+    HostingerApiClient.instance.deleteProduct(id, vendorId: activeStoreId);
     _syncWithCustomerCatalog();
     notifyListeners();
   }
@@ -819,15 +889,15 @@ class VendorDemoController extends ChangeNotifier {
     }
   }
 
-  // Operational Metrics
-  double get todayRevenue => orders
+  // Operational Metrics (Scoped strictly to activeStoreId)
+  double get todayRevenue => storeOrders
       .where((o) => o.status != OrderStatus.cancelled)
       .fold(0.0, (sum, o) => sum + o.subtotal);
 
   int get pendingOrdersCount =>
-      orders.where((o) => o.status == OrderStatus.placed).length;
+      storeOrders.where((o) => o.status == OrderStatus.placed).length;
 
-  int get activeOrdersCount => orders
+  int get activeOrdersCount => storeOrders
       .where((o) =>
           o.status == OrderStatus.placed ||
           o.status == OrderStatus.accepted ||

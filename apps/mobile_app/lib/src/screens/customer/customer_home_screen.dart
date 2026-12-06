@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/customer_demo_data.dart';
@@ -6,6 +7,7 @@ import '../../data/rider_demo_data.dart';
 import '../../services/live_sync_controller.dart';
 import '../../widgets/route_navigation_preview.dart';
 import '../../widgets/notification_inbox_sheet.dart';
+import '../../widgets/language_selector_sheet.dart';
 import 'store_detail_screen.dart';
 import 'product_detail_sheet.dart';
 import 'cart_sheet.dart';
@@ -38,6 +40,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   void initState() {
     super.initState();
     _bannerPageController = PageController(viewportFraction: 0.94);
+    LiveSyncController.instance.addListener(_onLiveSyncChanged);
+    LocaleController.instance.addListener(_onLiveSyncChanged);
     LiveSyncController.instance.startLiveSync();
     final currentUserId = AuthService.instance.currentProfile?.id ?? 'usr_customer_1';
     MarketplaceDataService.instance.notificationController.initSession(
@@ -45,6 +49,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       role: 'customer',
     );
     _startBannerAutoScroll();
+  }
+
+  void _onLiveSyncChanged() {
+    if (mounted) setState(() {});
   }
 
   void _startBannerAutoScroll() {
@@ -66,6 +74,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
   @override
   void dispose() {
+    LiveSyncController.instance.removeListener(_onLiveSyncChanged);
+    LocaleController.instance.removeListener(_onLiveSyncChanged);
     _bannerAutoScrollTimer?.cancel();
     _bannerPageController.dispose();
     super.dispose();
@@ -116,13 +126,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 index: 0,
                 icon: Icons.home_outlined,
                 activeIcon: Icons.home_rounded,
-                label: 'Home',
+                label: LocaleController.instance.tr('nav_home'),
               ),
               _buildBottomNavItem(
                 index: 1,
                 icon: Icons.grid_view_outlined,
                 activeIcon: Icons.grid_view_rounded,
-                label: 'Explore',
+                label: LocaleController.instance.tr('nav_explore'),
               ),
               // Center Elevated Circular Cart Button + Search access
               GestureDetector(
@@ -151,13 +161,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                               ),
                             ],
                           ),
-                          child: const Column(
+                          child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.shopping_cart_outlined, color: Colors.white, size: 22),
+                              const Icon(Icons.shopping_cart_outlined, color: Colors.white, size: 22),
                               Text(
-                                'Cart',
-                                style: TextStyle(
+                                LocaleController.instance.tr('nav_cart'),
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 9,
                                   fontWeight: FontWeight.w800,
@@ -199,19 +209,19 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 index: 2,
                 icon: Icons.search_outlined,
                 activeIcon: Icons.search_rounded,
-                label: 'Search',
+                label: LocaleController.instance.tr('nav_search'),
               ),
               _buildBottomNavItem(
                 index: 3,
                 icon: Icons.receipt_long_outlined,
                 activeIcon: Icons.receipt_long_rounded,
-                label: 'Orders',
+                label: LocaleController.instance.tr('nav_orders'),
               ),
               _buildBottomNavItem(
                 index: 4,
                 icon: Icons.person_outline_rounded,
                 activeIcon: Icons.person_rounded,
-                label: 'Profile',
+                label: LocaleController.instance.tr('nav_profile'),
               ),
             ],
           ),
@@ -784,9 +794,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Popular Picks',
-                  style: TextStyle(
+                Text(
+                  LocaleController.instance.tr('home_popular_picks'),
+                  style: const TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w900,
                     color: Color(0xFF1E293B),
@@ -906,14 +916,19 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Rs. ${effectivePrice.toStringAsFixed(0)}',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w900,
-                                  color: _kBrandRed,
+                              Flexible(
+                                child: Text(
+                                  'Rs. ${effectivePrice.toStringAsFixed(0)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w900,
+                                    color: _kBrandRed,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 4),
                               InkWell(
                                 onTap: () => _handleQuickAddProduct(product, store),
                                 borderRadius: BorderRadius.circular(20),
@@ -1030,9 +1045,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Popular Stores in Batkhela',
-                  style: TextStyle(
+                Text(
+                  LocaleController.instance.tr('home_popular_stores'),
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
                     color: Color(0xFF1E293B),
@@ -1045,9 +1060,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       _currentNavIndex = 1; // Jump to Explore
                     });
                   },
-                  child: const Text(
-                    'See All →',
-                    style: TextStyle(
+                  child: Text(
+                    LocaleController.instance.tr('home_see_all'),
+                    style: const TextStyle(
                       color: _kBrandRed,
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
@@ -1432,7 +1447,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // TAB 3: ORDERS VIEW (WITH SELF-DELIVERY & RIDER TRACKING)
   // ==========================================
   Widget _buildOrdersView() {
-    final currentUserId = AuthService.instance.currentProfile?.id ?? 'usr_customer_1';
+    final currentProfile = AuthService.instance.currentProfile;
+    final currentUserId = currentProfile?.id ?? '';
+    final bool allowDemoSampleOrders = AuthService.instance.isDemoMode &&
+        !kReleaseMode &&
+        (currentProfile == null
+            ? HostingerApiClient.instance.isTestEnvironment
+            : currentProfile.id == 'demo-role-customer');
 
     return Column(
       children: [
@@ -1449,9 +1470,18 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           child: StreamBuilder<List<MarketplaceOrder>>(
             stream: MarketplaceDataService.instance.customerRepo.streamCustomerOrders(currentUserId),
             builder: (context, snapshot) {
-              final orders = (snapshot.hasData && snapshot.data!.isNotEmpty)
+              final rawOrders = (snapshot.hasData && snapshot.data!.isNotEmpty)
                   ? snapshot.data!
                   : CustomerDemoData.demoOrders;
+              final orders = rawOrders.where((order) {
+                if (currentUserId.isNotEmpty && order.customerId == currentUserId) {
+                  return true;
+                }
+                if (allowDemoSampleOrders && order.customerId == 'CUST-01') {
+                  return true;
+                }
+                return false;
+              }).toList();
 
               if (orders.isEmpty) {
                 return Center(
@@ -1686,14 +1716,28 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       const Divider(height: 1),
                       ListTile(
                         leading: const Icon(Icons.language_outlined, color: AppColors.indigo),
-                        title: const Text('Language / زبان'),
-                        subtitle: const Text('English (Urdu supported)'),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Language preference saved.')),
-                          );
-                        },
+                        title: Text(LocaleController.instance.tr('lang_title')),
+                        subtitle: Text(
+                          LocaleController.instance.isUrdu
+                              ? LocaleController.instance.tr('lang_current_ur')
+                              : LocaleController.instance.tr('lang_current_en'),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              LocaleController.instance.currentLanguageLabel,
+                              style: const TextStyle(
+                                color: AppColors.indigo,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(Icons.arrow_forward_ios, size: 14),
+                          ],
+                        ),
+                        onTap: () => showAppLanguageSelector(context),
                       ),
                       const Divider(height: 1),
                       ListTile(

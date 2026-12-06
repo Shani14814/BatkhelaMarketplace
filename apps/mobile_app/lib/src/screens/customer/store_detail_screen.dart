@@ -1032,28 +1032,35 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Rs. ${product.effectivePrice.toStringAsFixed(0)}',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w900,
-                                        color: _brandRed,
-                                      ),
-                                    ),
-                                    if (hasDiscount)
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
                                       Text(
-                                        'Rs. ${product.price.toStringAsFixed(0)}',
+                                        'Rs. ${product.effectivePrice.toStringAsFixed(0)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          fontSize: 10,
-                                          color: _textMuted,
-                                          decoration: TextDecoration.lineThrough,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w900,
+                                          color: _brandRed,
                                         ),
                                       ),
-                                  ],
+                                      if (hasDiscount)
+                                        Text(
+                                          'Rs. ${product.price.toStringAsFixed(0)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: _textMuted,
+                                            decoration: TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 4),
                                 InkWell(
                                   onTap: () => _addToCart(store, product),
                                   borderRadius: BorderRadius.circular(12),

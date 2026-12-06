@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'otp_verification_screen.dart';
@@ -14,12 +15,26 @@ class PhoneLoginScreen extends StatefulWidget {
 
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  String _verificationChannel = 'whatsapp';
   bool _isLoading = false;
   String? _errorMessage;
 
   @override
+  void initState() {
+    super.initState();
+    LocaleController.instance.addListener(_onLocaleChanged);
+  }
+
+  void _onLocaleChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    LocaleController.instance.removeListener(_onLocaleChanged);
     _phoneController.dispose();
+    _emailController.dispose();
     super.dispose();
   }
 
@@ -28,6 +43,21 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     if (phone.isEmpty || phone.length < 9) {
       setState(() {
         _errorMessage = 'Please enter a valid Pakistani phone number';
+      });
+      return;
+    }
+
+    final email = _emailController.text.trim();
+    if (_verificationChannel == 'email') {
+      if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
+        setState(() {
+          _errorMessage = 'Please enter a valid email address for Email OTP';
+        });
+        return;
+      }
+    } else if (email.isNotEmpty && (!email.contains('@') || !email.contains('.'))) {
+      setState(() {
+        _errorMessage = 'Please enter a valid email address or leave it empty';
       });
       return;
     }
@@ -43,7 +73,11 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
             ? '+92${phone.substring(1)}'
             : '+92$phone';
 
-    final success = await AuthService.instance.sendPhoneOtp(formattedPhone);
+    final success = await AuthService.instance.sendPhoneOtp(
+      formattedPhone,
+      channel: _verificationChannel,
+      email: email.isNotEmpty ? email : null,
+    );
 
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -52,7 +86,11 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
       Navigator.push<void>(
         context,
         MaterialPageRoute<void>(
-          builder: (context) => OtpVerificationScreen(phoneNumber: formattedPhone),
+          builder: (context) => OtpVerificationScreen(
+            phoneNumber: formattedPhone,
+            verificationChannel: _verificationChannel,
+            email: email.isNotEmpty ? email : null,
+          ),
         ),
       );
     } else {
@@ -203,6 +241,66 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
 
+              // Optional / Email OTP Address Input
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: _verificationChannel == 'email'
+                      ? LocaleController.instance.tr('email_required_label')
+                      : LocaleController.instance.tr('email_optional_label'),
+                  hintText: 'you@example.com',
+                  prefixIcon: const Icon(Icons.email_outlined),
+                  border: const OutlineInputBorder(borderRadius: AppRadius.roundedLg),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Verification Channel Selector
+              Row(
+                children: [
+                  Expanded(
+                    child: ChoiceChip(
+                      selected: _verificationChannel == 'whatsapp',
+                      onSelected: _isLoading
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                setState(() {
+                                  _verificationChannel = 'whatsapp';
+                                  _errorMessage = null;
+                                });
+                              }
+                            },
+                      avatar: const Icon(Icons.chat_outlined, size: 16),
+                      label: Text(LocaleController.instance.tr('channel_whatsapp')),
+                      selectedColor: AppColors.primary.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ChoiceChip(
+                      selected: _verificationChannel == 'email',
+                      onSelected: _isLoading
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                setState(() {
+                                  _verificationChannel = 'email';
+                                  _errorMessage = null;
+                                });
+                              }
+                            },
+                      avatar: const Icon(Icons.mark_email_read_outlined, size: 16),
+                      label: Text(LocaleController.instance.tr('channel_email')),
+                      selectedColor: AppColors.primary.withValues(alpha: 0.14),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
               // Submit Button
               SizedBox(
                 width: double.infinity,
@@ -221,9 +319,11 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                           height: 22,
                           child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                         )
-                      : const Text(
-                          'Send Verification Code',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                      : Text(
+                          _verificationChannel == 'email'
+                              ? LocaleController.instance.tr('send_email_code_btn')
+                              : LocaleController.instance.tr('send_code_btn'),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                         ),
                 ),
               ),
@@ -277,20 +377,22 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               ),
               const SizedBox(height: 4),
 
-              // Demo Testing Mode Option
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.push<void>(
-                    context,
-                    MaterialPageRoute<void>(builder: (context) => const RoleSelectorScreen()),
-                  );
-                },
-                icon: const Icon(Icons.developer_mode, color: Colors.white70, size: 16),
-                label: const Text(
-                  'Switch to Demo Testing Mode (Role Selector)',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
+              if (!kReleaseMode) ...[
+                // Demo Testing Mode Option (Debug / Testing Builds Only)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.push<void>(
+                      context,
+                      MaterialPageRoute<void>(builder: (context) => const RoleSelectorScreen()),
+                    );
+                  },
+                  icon: const Icon(Icons.developer_mode, color: Colors.white70, size: 16),
+                  label: const Text(
+                    'Switch to Demo Testing Mode (Role Selector)',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: AppSpacing.md),
             ],
           ),

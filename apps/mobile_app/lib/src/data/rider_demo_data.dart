@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:marketplace_core/marketplace_core.dart' as core;
 import 'package:marketplace_core/marketplace_core.dart' hide RiderProfile;
 
 /// Delivery Stage Progression for Rider
@@ -41,7 +42,7 @@ enum DeliveryStage {
       case DeliveryStage.pickedUp:
         return 'Start Delivery to Customer';
       case DeliveryStage.onTheWay:
-        return 'Confirm Delivery & Collect Cash';
+        return 'Confirm Delivery & Complete Handover';
       case DeliveryStage.delivered:
       case DeliveryStage.declined:
         return 'Completed';
@@ -158,6 +159,24 @@ class RiderDemoController extends ChangeNotifier {
   );
 
   bool get isCurrentRiderVerified => profile.isVerified;
+
+  void syncFromUserProfile(core.UserProfile userProfile, {bool notify = true}) {
+    if (userProfile.fullName.trim().isNotEmpty) {
+      profile.name = userProfile.fullName;
+    }
+    if (userProfile.phone.trim().isNotEmpty) {
+      profile.phone = userProfile.phone;
+    }
+    profile.isVerified = userProfile.isActive;
+    profile.applicationStatus =
+        userProfile.status ?? (userProfile.isActive ? 'approved' : 'pending');
+    if (!userProfile.id.startsWith('demo-role-')) {
+      assignments.removeWhere((a) => a.id.startsWith('DEL-10'));
+    }
+    if (notify) {
+      notifyListeners();
+    }
+  }
 
   void toggleOnlineStatus(bool online) {
     isOnline = online;
@@ -462,13 +481,50 @@ class RiderDemoController extends ChangeNotifier {
       HostingerApiClient.instance.updateOrderStatus(
         assignments[index].orderId,
         OrderStatus.delivered,
+        proofType: proofType,
+        proofPhotoUrl: proofPhotoUrl,
       );
       notifyListeners();
     }
   }
 
-  // Financial & Stats summaries
-  double get todayEarnings => completedAssignments.fold(0.0, (sum, a) => sum + a.totalEarnings);
+  // Financial & Stats summaries computed dynamically from synced assignments
+  double get todayEarnings {
+    final now = DateTime.now();
+    return completedAssignments
+        .where((a) =>
+            a.createdAt.year == now.year &&
+            a.createdAt.month == now.month &&
+            a.createdAt.day == now.day)
+        .fold(0.0, (sum, a) => sum + a.totalEarnings);
+  }
 
-  int get todayCompletedCount => completedAssignments.length;
+  int get todayCompletedCount {
+    final now = DateTime.now();
+    return completedAssignments
+        .where((a) =>
+            a.createdAt.year == now.year &&
+            a.createdAt.month == now.month &&
+            a.createdAt.day == now.day)
+        .length;
+  }
+
+  List<RiderDeliveryAssignment> get weekCompletedAssignments {
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    return completedAssignments.where((a) => !a.createdAt.isBefore(cutoff)).toList();
+  }
+
+  double get weekEarnings =>
+      weekCompletedAssignments.fold(0.0, (sum, a) => sum + a.totalEarnings);
+
+  int get weekCompletedCount => weekCompletedAssignments.length;
+
+  double get averagePerTrip =>
+      weekCompletedCount > 0 ? weekEarnings / weekCompletedCount : 0.0;
+
+  double get totalDeliveryFeesEarned =>
+      completedAssignments.fold(0.0, (sum, a) => sum + a.deliveryFeeEarnings);
+
+  double get totalTipsEarned =>
+      completedAssignments.fold(0.0, (sum, a) => sum + a.tipEarnings);
 }

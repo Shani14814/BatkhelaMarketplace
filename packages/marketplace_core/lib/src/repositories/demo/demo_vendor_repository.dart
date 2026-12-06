@@ -37,8 +37,8 @@ class DemoVendorRepository implements VendorRepository {
       platformFee: 30.0,
       totalAmount: 2800.0,
       status: OrderStatus.placed,
-      paymentMethod: 'cash_on_delivery',
-      paymentStatus: 'pending',
+      paymentMethod: 'jazzcash',
+      paymentStatus: 'pending_verification',
       deliveryAddress: 'Mohallah Zargarano, Batkhela',
       items: const [
         OrderItem(
@@ -70,8 +70,8 @@ class DemoVendorRepository implements VendorRepository {
       platformFee: 25.0,
       totalAmount: 1925.0,
       status: OrderStatus.preparing,
-      paymentMethod: 'cash_on_delivery',
-      paymentStatus: 'pending',
+      paymentMethod: 'easypaisa',
+      paymentStatus: 'pending_verification',
       deliveryAddress: 'Near Degree College, Batkhela',
       items: const [
         OrderItem(

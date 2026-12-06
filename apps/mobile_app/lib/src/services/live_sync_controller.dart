@@ -37,8 +37,10 @@ class LiveSyncController extends ChangeNotifier {
       if (state == null) return;
 
       final isSeeded = state['seeded'] == true;
-      if (!isSeeded) {
-        // Seed initial 16 Batkhela stores, products, and orders into MySQL
+      final currentUserRole = AuthService.instance.currentRole;
+      if (!isSeeded &&
+          (currentUserRole == UserRole.admin || currentUserRole == UserRole.superAdmin)) {
+        // Seed initial 16 Batkhela stores, products, and orders into MySQL (Admin only)
         final storesPayload = <Map<String, dynamic>>[];
         final productsPayload = <Map<String, dynamic>>[];
 
@@ -61,6 +63,52 @@ class LiveSyncController extends ChangeNotifier {
         );
         state = await HostingerApiClient.instance.fetchState();
         if (state == null) return;
+      }
+
+      // Poll server profile status when pending approval or inactive so Admin approvals auto-transition
+      var currentProfile = AuthService.instance.currentProfile;
+      if (currentProfile != null &&
+          !currentProfile.id.startsWith('demo-role-') &&
+          (!currentProfile.isActive ||
+              currentProfile.status == 'pending' ||
+              currentProfile.status == 'submitted')) {
+        final refreshed = await AuthService.instance.refreshProfileFromServer();
+        if (refreshed != null) {
+          currentProfile = refreshed;
+        }
+      }
+
+      final activeProfile = currentProfile;
+      final isRealAccount =
+          activeProfile != null && !activeProfile.id.startsWith('demo-role-');
+
+      if (isRealAccount && activeProfile.role == UserRole.vendor) {
+        VendorDemoController.instance.lockToAuthenticatedStore(
+          storeId: activeProfile.storeId,
+          isVerified: activeProfile.isActive,
+          applicationStatus:
+              activeProfile.status ?? (activeProfile.isActive ? 'approved' : 'pending'),
+        );
+      } else if (isRealAccount && activeProfile.role == UserRole.rider) {
+        RiderDemoController.instance.syncFromUserProfile(activeProfile);
+      }
+
+      // Sync Admin-configured platform fees & digital wallet accounts to CartController
+      final rawSettings = state['settings'];
+      if (rawSettings is Map) {
+        CartController.instance.applyPlatformSettings(
+          Map<String, dynamic>.from(rawSettings),
+        );
+      }
+
+      // Sync Admin-configured Categories & Promotions
+      final rawCategories = state['categories'];
+      if (rawCategories is List && rawCategories.isNotEmpty) {
+        CustomerDemoData.applySyncedCategories(rawCategories);
+      }
+      final rawPromotions = state['promotions'];
+      if (rawPromotions is List && rawPromotions.isNotEmpty) {
+        CustomerDemoData.applySyncedPromotions(rawPromotions);
       }
 
       // Build local category lookup so MySQL products with null category_id keep their rich sub-category
@@ -128,6 +176,18 @@ class LiveSyncController extends ChangeNotifier {
             vCtrl.store.logoUrl = activeStore.logoUrl ?? activeStore.imageUrl;
             vCtrl.store.bannerUrl = activeStore.imageUrl;
             vCtrl.store.isOpen = activeStore.isOpen;
+            if (isRealAccount && activeProfile.role == UserRole.vendor) {
+              final rawMap = rawStores.whereType<Map<dynamic, dynamic>>().firstWhere(
+                    (m) => m['id']?.toString() == activeStore.id,
+                    orElse: () => <String, dynamic>{},
+                  );
+              final storeStatus = rawMap['status']?.toString();
+              if (storeStatus != null && storeStatus.isNotEmpty) {
+                vCtrl.store.applicationStatus = storeStatus;
+                vCtrl.store.isVerified =
+                    storeStatus == 'approved' || storeStatus == 'active';
+              }
+            }
             vCtrl.products
               ..clear()
               ..addAll(activeStore.products);
@@ -146,9 +206,9 @@ class LiveSyncController extends ChangeNotifier {
         }
       }
 
-      // 4. Parse Live Orders
+      // 4. Parse Live Orders (role-filtered by backend; never retain stale demo orders for real accounts)
       final rawOrders = state['orders'];
-      if (rawOrders is List && rawOrders.isNotEmpty) {
+      if (rawOrders is List) {
         final liveOrders = <MarketplaceOrder>[];
         for (final item in rawOrders) {
           final map = item is Map<String, dynamic>
@@ -157,7 +217,7 @@ class LiveSyncController extends ChangeNotifier {
           liveOrders.add(MarketplaceOrder.fromJson(map));
         }
 
-        if (liveOrders.isNotEmpty) {
+        if (isRealAccount || liveOrders.isNotEmpty) {
           VendorDemoController.instance.orders
             ..clear()
             ..addAll(liveOrders);
@@ -166,26 +226,47 @@ class LiveSyncController extends ChangeNotifier {
             ..clear()
             ..addAll(liveOrders);
 
-          // Sync new orders to Rider assignments
+          // Sync new & completed orders to Rider assignments
           final rCtrl = RiderDemoController.instance;
+          if (isRealAccount && activeProfile.role == UserRole.rider) {
+            rCtrl.assignments.removeWhere(
+              (a) => !liveOrders.any((o) => o.id == a.orderId) &&
+                  (a.orderId.startsWith('ORD-') || a.orderId.startsWith('ord-')),
+            );
+          }
           for (final ord in liveOrders) {
             if (ord.riderLat != null && ord.riderLng != null) {
               rCtrl.liveRiderLat = ord.riderLat!;
               rCtrl.liveRiderLng = ord.riderLng!;
             }
-            final exists = rCtrl.assignments.any((a) => a.orderId == ord.id);
-            if (!exists &&
-                (ord.status == OrderStatus.placed ||
-                    ord.status == OrderStatus.accepted ||
-                    ord.status == OrderStatus.preparing ||
-                    ord.status == OrderStatus.readyForPickup ||
-                    ord.status == OrderStatus.outForDelivery)) {
+            final mappedStage = ord.status == OrderStatus.delivered
+                ? DeliveryStage.delivered
+                : (ord.status == OrderStatus.outForDelivery
+                    ? DeliveryStage.onTheWay
+                    : DeliveryStage.offered);
+
+            final existingIdx = rCtrl.assignments.indexWhere((a) => a.orderId == ord.id);
+            if (existingIdx != -1) {
+              if (ord.status == OrderStatus.delivered) {
+                rCtrl.assignments[existingIdx].stage = DeliveryStage.delivered;
+              } else if (ord.status == OrderStatus.outForDelivery &&
+                  rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
+                rCtrl.assignments[existingIdx].stage = DeliveryStage.onTheWay;
+              }
+            } else if (ord.status == OrderStatus.placed ||
+                ord.status == OrderStatus.accepted ||
+                ord.status == OrderStatus.preparing ||
+                ord.status == OrderStatus.readyForPickup ||
+                ord.status == OrderStatus.outForDelivery ||
+                (ord.status == OrderStatus.delivered &&
+                    isRealAccount &&
+                    ord.assignedRiderId == activeProfile.id)) {
               final storeObj = CustomerDemoData.stores.firstWhere(
                 (s) => s.id == ord.vendorId,
                 orElse: () => CustomerDemoData.stores.first,
               );
               rCtrl.assignments.insert(
-                0,
+                ord.status == OrderStatus.delivered ? rCtrl.assignments.length : 0,
                 RiderDeliveryAssignment(
                   id: 'DEL-${ord.orderNumber ?? ord.id}',
                   orderId: ord.id,
@@ -201,12 +282,10 @@ class LiveSyncController extends ChangeNotifier {
                       ? ord.items.map((i) => '${i.quantity}x ${i.productName}').toList()
                       : ['Marketplace Order #${ord.orderNumber ?? ord.id}'],
                   cashToCollect: ord.totalAmount,
-                  deliveryFeeEarnings: ord.deliveryFee > 0 ? ord.deliveryFee : 100.0,
-                  distanceKm: 2.2,
+                  deliveryFeeEarnings: ord.deliveryFee > 0 ? ord.deliveryFee : 50.0,
+                  distanceKm: ord.distanceKm ?? 2.2,
                   estimatedMinutes: 10,
-                  stage: ord.status == OrderStatus.outForDelivery
-                      ? DeliveryStage.onTheWay
-                      : DeliveryStage.offered,
+                  stage: mappedStage,
                   createdAt: ord.createdAt,
                 ),
               );

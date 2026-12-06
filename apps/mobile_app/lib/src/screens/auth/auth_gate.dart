@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'phone_login_screen.dart';
@@ -28,6 +29,18 @@ class AuthGate extends StatelessWidget {
           case UserRole.customer:
             return const CustomerHomeScreen();
           case UserRole.vendor:
+            if (!profile.id.startsWith('demo-role-')) {
+              return AnimatedBuilder(
+                animation: VendorDemoController.instance,
+                builder: (context, _) {
+                  if (profile.isActive || VendorDemoController.instance.isCurrentVendorVerified) {
+                    return const VendorDashboardScreen();
+                  } else {
+                    return const VendorPendingApprovalScreen();
+                  }
+                },
+              );
+            }
             return AnimatedBuilder(
               animation: VendorDemoController.instance,
               builder: (context, _) {
@@ -39,6 +52,18 @@ class AuthGate extends StatelessWidget {
               },
             );
           case UserRole.rider:
+            if (!profile.id.startsWith('demo-role-')) {
+              return AnimatedBuilder(
+                animation: RiderDemoController.instance,
+                builder: (context, _) {
+                  if (profile.isActive || RiderDemoController.instance.isCurrentRiderVerified) {
+                    return const RiderHomeScreen();
+                  } else {
+                    return const RiderPendingApprovalScreen();
+                  }
+                },
+              );
+            }
             return AnimatedBuilder(
               animation: RiderDemoController.instance,
               builder: (context, _) {
@@ -51,7 +76,7 @@ class AuthGate extends StatelessWidget {
             );
           case UserRole.admin:
           case UserRole.superAdmin:
-            return const RoleSelectorScreen();
+            return kReleaseMode ? const PhoneLoginScreen() : const RoleSelectorScreen();
         }
       },
     );

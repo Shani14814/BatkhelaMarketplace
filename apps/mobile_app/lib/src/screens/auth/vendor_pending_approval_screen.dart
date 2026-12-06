@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/vendor_demo_data.dart';
+import '../../services/live_sync_controller.dart';
 import '../vendor/vendor_dashboard_screen.dart';
 import 'vendor_registration_screen.dart';
 import 'phone_login_screen.dart';
@@ -16,9 +17,50 @@ class VendorPendingApprovalScreen extends StatefulWidget {
 class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScreen> {
   bool _isChecking = false;
 
+  @override
+  void initState() {
+    super.initState();
+    AuthService.instance.currentProfileNotifier.addListener(_onProfileRefreshed);
+    if (!HostingerApiClient.instance.isTestEnvironment) {
+      LiveSyncController.instance.startLiveSync();
+    }
+  }
+
+  @override
+  void dispose() {
+    AuthService.instance.currentProfileNotifier.removeListener(_onProfileRefreshed);
+    super.dispose();
+  }
+
+  void _onProfileRefreshed() {
+    if (!mounted || HostingerApiClient.instance.isTestEnvironment) return;
+    final profile = AuthService.instance.currentProfile;
+    if (profile != null &&
+        !profile.id.startsWith('demo-role-') &&
+        profile.role == UserRole.vendor &&
+        (profile.isActive || profile.status == 'approved')) {
+      Navigator.pushAndRemoveUntil<void>(
+        context,
+        MaterialPageRoute<void>(builder: (context) => const VendorDashboardScreen()),
+        (route) => false,
+      );
+    }
+  }
+
   Future<void> _checkStatus() async {
     setState(() => _isChecking = true);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final refreshed = await AuthService.instance.refreshProfileFromServer();
+    if (refreshed != null &&
+        !refreshed.id.startsWith('demo-role-') &&
+        refreshed.role == UserRole.vendor) {
+      VendorDemoController.instance.lockToAuthenticatedStore(
+        storeId: refreshed.storeId,
+        isVerified: refreshed.isActive,
+        applicationStatus:
+            refreshed.status ?? (refreshed.isActive ? 'approved' : 'pending'),
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
 
     if (!mounted) return;
     setState(() => _isChecking = false);

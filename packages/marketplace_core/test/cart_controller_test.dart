@@ -1,4 +1,5 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+﻿import 'dart:typed_data';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 
 void main() {
@@ -42,6 +43,11 @@ void main() {
     setUp(() {
       cart = CartController.instance;
       cart.clear();
+      cart.resetSettingsToDefaults();
+    });
+
+    tearDown(() {
+      cart.resetSettingsToDefaults();
     });
 
     test('Initial cart state is empty with 0 totals', () {
@@ -153,6 +159,66 @@ void main() {
       expect(cart.items.length, 1);
       expect(cart.items.first.product.id, 'prod_3');
       expect(cart.items.first.quantity, 2);
+    });
+
+    test('Applies dynamic btk_platform_settings and distance-based delivery fee', () {
+      cart.applyPlatformSettings({
+        'base_delivery_fee': 80,
+        'per_km_delivery_fee': 20,
+        'free_delivery_threshold': 2000,
+        'platform_fee': 35,
+        'default_commission_rate': 12.5,
+        'jazzcash_title': 'Batkhela Wallet JC',
+        'jazzcash_number': '0301-1112233',
+        'easypaisa_title': 'Batkhela Wallet EP',
+        'easypaisa_number': '0345-9998877',
+      });
+
+      cart.addItem(
+        testProduct1,
+        vendorId: 'vendor_a',
+        vendorName: 'Khyber Shinwari',
+        quantity: 1,
+      );
+
+      expect(cart.platformFee, 35.0);
+      expect(cart.deliveryFee, 80.0);
+      expect(cart.jazzcashTitle, 'Batkhela Wallet JC');
+      expect(cart.jazzcashNumber, '0301-1112233');
+      expect(cart.easypaisaTitle, 'Batkhela Wallet EP');
+      expect(cart.easypaisaNumber, '0345-9998877');
+
+      // Distance > 2km adds perKmDeliveryFee per km above 2km
+      cart.setEstimatedDistanceKm(5.0);
+      expect(cart.deliveryFee, 140.0); // 80 + (5 - 2) * 20
+      expect(cart.totalAmount, 900.0 + 140.0 + 35.0);
+    });
+
+    test('uploadImage validates folder allowlist and 5 MB limit in test environment', () async {
+      final pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+      final url = await HostingerApiClient.instance.uploadImage(
+        bytes: pngBytes,
+        folder: 'payments',
+        fileName: 'receipt.png',
+      );
+      expect(url, contains('/uploads/payments/'));
+
+      await expectLater(
+        () => HostingerApiClient.instance.uploadImage(
+          bytes: pngBytes,
+          folder: 'invalid_folder',
+        ),
+        throwsException,
+      );
+
+      final oversized = Uint8List(5 * 1024 * 1024 + 1);
+      await expectLater(
+        () => HostingerApiClient.instance.uploadImage(
+          bytes: oversized,
+          folder: 'products',
+        ),
+        throwsException,
+      );
     });
   });
 }

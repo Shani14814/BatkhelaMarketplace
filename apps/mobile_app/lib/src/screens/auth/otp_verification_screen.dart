@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,10 +9,14 @@ import '../customer/customer_home_screen.dart';
 
 class OtpVerificationScreen extends StatefulWidget {
   final String phoneNumber;
+  final String verificationChannel;
+  final String? email;
 
   const OtpVerificationScreen({
     super.key,
     required this.phoneNumber,
+    this.verificationChannel = 'whatsapp',
+    this.email,
   });
 
   @override
@@ -91,6 +96,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     if (profile != null) {
       if (profile.role == UserRole.customer) {
         if (profile.fullName == 'Batkhela Customer' ||
+            profile.fullName == 'Batkhela User' ||
             profile.fullName == 'Marketplace User' ||
             profile.fullName == 'User' ||
             profile.fullName.trim().isEmpty) {
@@ -119,10 +125,29 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   Future<void> _openWhatsApp() async {
     final lastData = AuthService.instance.lastOtpDataNotifier.value;
-    String waUrl = lastData?['whatsapp_url']?.toString() ?? '';
+    String waUrl = (lastData?['whatsapp_verify_url'] ?? lastData?['whatsapp_url'])?.toString() ?? '';
     if (waUrl.isEmpty) {
+      if (widget.verificationChannel == 'email') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Verification code has been sent to ${widget.email ?? 'your email'}. Please check your inbox.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (kReleaseMode) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Barah-e-karam apne mobile par aaya hua 6-digit verification code darj karein.'),
+          ),
+        );
+        return;
+      }
       final digits = widget.phoneNumber.replaceAll(RegExp(r'\D'), '');
-      final otp = lastData?['otp_code']?.toString() ?? '123456';
+      final otp = (lastData?['dev_otp_code'] ?? lastData?['otp_code'])?.toString() ?? '';
+      if (otp.isEmpty) return;
       waUrl = 'https://api.whatsapp.com/send?phone=$digits&text=${Uri.encodeComponent('Batkhela Marketplace OTP code: $otp')}';
     }
 
@@ -143,7 +168,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   Future<void> _handleResend() async {
     if (_resendCountdown > 0) return;
     setState(() => _isLoading = true);
-    final ok = await AuthService.instance.sendPhoneOtp(widget.phoneNumber);
+    final ok = await AuthService.instance.sendPhoneOtp(
+      widget.phoneNumber,
+      channel: widget.verificationChannel,
+      email: widget.email,
+    );
     if (!mounted) return;
     setState(() => _isLoading = false);
     if (ok) {
@@ -162,7 +191,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     return ValueListenableBuilder<Map<String, dynamic>?>(
       valueListenable: AuthService.instance.lastOtpDataNotifier,
       builder: (context, otpData, _) {
-        final serverOtp = otpData?['otp_code']?.toString();
+        final serverOtp = kReleaseMode
+            ? null
+            : (otpData?['dev_otp_code'] ?? otpData?['otp_code'])?.toString();
 
         return Scaffold(
           appBar: AppBar(
@@ -230,8 +261,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
                     const SizedBox(height: AppSpacing.lg),
 
-                    // Real-Time Dispatched Code Card with 1-Tap Auto Fill
-                    if (serverOtp != null && serverOtp.isNotEmpty) ...[
+                    // Real-Time Dispatched Code Card with 1-Tap Auto Fill (Development / Debug Only)
+                    if (!kReleaseMode && serverOtp != null && serverOtp.isNotEmpty) ...[
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
@@ -339,9 +370,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                               child: const Icon(Icons.chat, color: Colors.white, size: 16),
                             ),
                             const SizedBox(width: 10),
-                            const Text(
-                              'Open WhatsApp (Receive / Verify Code)',
-                              style: TextStyle(
+                            Text(
+                              widget.verificationChannel == 'email'
+                                  ? LocaleController.instance.tr(
+                                      'otp_email_sent',
+                                      {'email': widget.email ?? ''},
+                                    )
+                                  : LocaleController.instance.tr('otp_open_whatsapp'),
+                              style: const TextStyle(
                                 color: Color(0xFF25D366),
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,

@@ -3,32 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 
 // ----------------------------------------------------
-// MODELS
+// MODELS (PLATFORM GOVERNANCE ONLY)
 // ----------------------------------------------------
 
-enum ApprovalStatus { pending, approved, rejected }
-
-class AdminCustomer {
-  final String id;
-  final String name;
-  final String phone;
-  final String area;
-  final int totalOrders;
-  final double totalSpend;
-  final DateTime joinedAt;
-  bool isActive;
-
-  AdminCustomer({
-    required this.id,
-    required this.name,
-    required this.phone,
-    required this.area,
-    required this.totalOrders,
-    required this.totalSpend,
-    required this.joinedAt,
-    this.isActive = true,
-  });
-}
+enum ApprovalStatus { pending, approved, suspended, rejected }
 
 class AdminVendorApplication {
   final String id;
@@ -37,7 +15,7 @@ class AdminVendorApplication {
   final String phone;
   final String category;
   final String address;
-  final double commissionRate;
+  double commissionRate;
   ApprovalStatus status;
   final DateTime appliedAt;
 
@@ -155,81 +133,67 @@ class PlatformSettings {
   String defaultCity;
   String currency;
   double baseDeliveryFee;
+  double perKmDeliveryFee;
+  double freeDeliveryThreshold;
+  double platformFee;
   double platformCommissionPercent;
   String supportPhone;
   bool urduEnabled;
+  String jazzcashTitle;
+  String jazzcashNumber;
+  String easypaisaTitle;
+  String easypaisaNumber;
 
   PlatformSettings({
     this.marketplaceName = 'Batkhela Marketplace',
     this.defaultCity = 'Batkhela',
     this.currency = 'PKR',
-    this.baseDeliveryFee = 100.0,
+    this.baseDeliveryFee = 50.0,
+    this.perKmDeliveryFee = 15.0,
+    this.freeDeliveryThreshold = 1500.0,
+    this.platformFee = 20.0,
     this.platformCommissionPercent = 10.0,
     this.supportPhone = '+92 932 410000',
     this.urduEnabled = true,
+    this.jazzcashTitle = 'Batkhela Marketplace',
+    this.jazzcashNumber = '0300-0000000',
+    this.easypaisaTitle = 'Batkhela Marketplace',
+    this.easypaisaNumber = '0345-0000000',
   });
 }
 
 // ----------------------------------------------------
-// CENTRALIZED ADMIN STATE CONTROLLER
+// CENTRALIZED SUPER ADMIN GOVERNANCE CONTROLLER
 // ----------------------------------------------------
 
 class AdminDemoController extends ChangeNotifier {
   static final AdminDemoController instance = AdminDemoController._();
   AdminDemoController._();
 
-  // 1. Overview KPIs
-  int get totalCustomersCount => customers.length;
-  int get activeVendorsCount => vendors.where((v) => v.status == ApprovalStatus.approved).length;
-  int get activeRidersCount => riders.where((r) => r.status == ApprovalStatus.approved).length;
-  int get todayOrdersCount => orders.length;
-  double get todayPlatformGmv => orders.fold(0.0, (sum, o) => sum + o.totalAmount);
-  double get todayPlatformRevenue => orders.fold(0.0, (sum, o) => sum + o.platformFee);
-  int get pendingApprovalsCount =>
-      vendors.where((v) => v.status == ApprovalStatus.pending).length +
+  // Lightweight aggregate KPI counts synced from server (no raw customer/order rows)
+  int platformTotalOrders = 0;
+  int platformTotalCustomers = 0;
+
+  // 1. Overview Governance KPIs
+  int get activeVendorsCount =>
+      vendors.where((v) => v.status == ApprovalStatus.approved).length;
+  int get pendingVendorsCount =>
+      vendors.where((v) => v.status == ApprovalStatus.pending).length;
+  int get suspendedVendorsCount =>
+      vendors.where((v) => v.status == ApprovalStatus.suspended).length;
+  int get activeRidersCount =>
+      riders.where((r) => r.status == ApprovalStatus.approved).length;
+  int get pendingRidersCount =>
       riders.where((r) => r.status == ApprovalStatus.pending).length;
+  int get activeCategoriesCount =>
+      categories.where((c) => c.isEnabled).length;
+  int get activePromotionsCount =>
+      promotions.where((p) => p.isActive).length;
+  int get activeCitiesCount =>
+      regionalCities.where((c) => c.isActive).length;
+  int get pendingApprovalsCount => pendingVendorsCount + pendingRidersCount;
 
-  // 2. Customers List
-  final List<AdminCustomer> customers = [
-    AdminCustomer(
-      id: 'CUST-001',
-      name: 'Ahmed Khan',
-      phone: '+92 300 9876543',
-      area: 'Main Bazaar Road, Batkhela',
-      totalOrders: 18,
-      totalSpend: 24350.0,
-      joinedAt: DateTime.now().subtract(const Duration(days: 90)),
-    ),
-    AdminCustomer(
-      id: 'CUST-002',
-      name: 'Bilal Yousafzai',
-      phone: '+92 345 1122334',
-      area: 'Thana Road, Batkhela',
-      totalOrders: 9,
-      totalSpend: 11400.0,
-      joinedAt: DateTime.now().subtract(const Duration(days: 60)),
-    ),
-    AdminCustomer(
-      id: 'CUST-003',
-      name: 'Sardar Ali',
-      phone: '+92 312 5566778',
-      area: 'Civil Hospital Colony, Batkhela',
-      totalOrders: 31,
-      totalSpend: 42800.0,
-      joinedAt: DateTime.now().subtract(const Duration(days: 120)),
-    ),
-    AdminCustomer(
-      id: 'CUST-004',
-      name: 'Zia-ur-Rehman',
-      phone: '+92 333 9988776',
-      area: 'Zafar Park Road, Batkhela',
-      totalOrders: 5,
-      totalSpend: 6200.0,
-      joinedAt: DateTime.now().subtract(const Duration(days: 14)),
-    ),
-  ];
-
-  // 3. Vendors Directory & Approval Queue
+  // 2. Vendors Directory & Approval Queue
   final List<AdminVendorApplication> vendors = [
     AdminVendorApplication(
       id: 'VEND-001',
@@ -269,7 +233,7 @@ class AdminDemoController extends ChangeNotifier {
       businessName: 'Batkhela Central Pharmacy',
       ownerName: 'Dr. Tariq Shah',
       phone: '+92 334 8877665',
-      category: 'Pharmacy & Health',
+      category: 'Pharmacy & Care',
       address: 'Hospital Road, Batkhela',
       commissionRate: 7.5,
       status: ApprovalStatus.pending,
@@ -277,7 +241,7 @@ class AdminDemoController extends ChangeNotifier {
     ),
   ];
 
-  // 4. Riders Fleet & Verification Queue
+  // 3. Riders Fleet & Verification Queue
   final List<AdminRiderApplication> riders = [
     AdminRiderApplication(
       id: 'RIDER-001',
@@ -317,63 +281,7 @@ class AdminDemoController extends ChangeNotifier {
     ),
   ];
 
-  // 5. Orders Stream
-  final List<MarketplaceOrder> orders = [
-    MarketplaceOrder(
-      id: 'ORD-8821',
-      orderNumber: 1042,
-      customerId: 'CUST-001',
-      vendorId: 'VEND-001',
-      subtotal: 1850.0,
-      deliveryFee: 120.0,
-      platformFee: 50.0,
-      totalAmount: 2020.0,
-      status: OrderStatus.outForDelivery,
-      deliveryAddress: 'Main Bazaar Road, Near GPO, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 18)),
-    ),
-    MarketplaceOrder(
-      id: 'ORD-8820',
-      orderNumber: 1041,
-      customerId: 'CUST-002',
-      vendorId: 'VEND-002',
-      subtotal: 940.0,
-      deliveryFee: 100.0,
-      platformFee: 30.0,
-      totalAmount: 1070.0,
-      status: OrderStatus.preparing,
-      deliveryAddress: 'Thana By-Pass Chowk, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 32)),
-    ),
-    MarketplaceOrder(
-      id: 'ORD-8819',
-      orderNumber: 1040,
-      customerId: 'CUST-003',
-      vendorId: 'VEND-001',
-      subtotal: 3200.0,
-      deliveryFee: 150.0,
-      platformFee: 90.0,
-      totalAmount: 3440.0,
-      status: OrderStatus.delivered,
-      deliveryAddress: 'Civil Hospital Colony, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(hours: 1, minutes: 10)),
-    ),
-    MarketplaceOrder(
-      id: 'ORD-8818',
-      orderNumber: 1039,
-      customerId: 'CUST-004',
-      vendorId: 'VEND-003',
-      subtotal: 650.0,
-      deliveryFee: 80.0,
-      platformFee: 20.0,
-      totalAmount: 750.0,
-      status: OrderStatus.placed,
-      deliveryAddress: 'Ziarat Road, Mohalla Khanan, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
-    ),
-  ];
-
-  // 6. Marketplace Categories
+  // 4. Marketplace Categories
   final List<AdminCategory> categories = [
     AdminCategory(id: 'CAT-1', name: 'Restaurants & BBQ', iconName: 'restaurant', displayOrder: 1, isEnabled: true, productCount: 68),
     AdminCategory(id: 'CAT-2', name: 'Fresh Grocery', iconName: 'local_grocery_store', displayOrder: 2, isEnabled: true, productCount: 142),
@@ -383,7 +291,7 @@ class AdminDemoController extends ChangeNotifier {
     AdminCategory(id: 'CAT-6', name: 'General Stores', iconName: 'store', displayOrder: 6, isEnabled: false, productCount: 19),
   ];
 
-  // 7. Dynamic Homepage Sections
+  // 5. Dynamic Homepage Sections
   final List<AdminHomepageSection> homepageSections = [
     AdminHomepageSection(id: 'SEC-1', title: 'Top Promotional Hero Banners', sectionType: 'HeroCarousel', displayOrder: 1, isVisible: true),
     AdminHomepageSection(id: 'SEC-2', title: 'Explore Market Categories', sectionType: 'CategoryChipsGrid', displayOrder: 2, isVisible: true),
@@ -392,7 +300,7 @@ class AdminDemoController extends ChangeNotifier {
     AdminHomepageSection(id: 'SEC-5', title: 'Special Weekend Discounts', sectionType: 'PromotionsBanner', displayOrder: 5, isVisible: false),
   ];
 
-  // 8. Promotions & Campaigns
+  // 6. Promotions & Campaigns
   final List<AdminPromotionCampaign> promotions = [
     AdminPromotionCampaign(
       id: 'PROM-101',
@@ -414,7 +322,7 @@ class AdminDemoController extends ChangeNotifier {
     ),
   ];
 
-  // 9. Multi-City Expansion & Settings
+  // 7. Cities & Zones Governance
   final List<AdminCityRegion> regionalCities = [
     AdminCityRegion(id: 'CITY-1', cityName: 'Batkhela (Central & Bypass)', province: 'Khyber Pakhtunkhwa', isActive: true, vendorCount: 34),
     AdminCityRegion(id: 'CITY-2', cityName: 'Timergara', province: 'Khyber Pakhtunkhwa', isActive: false, vendorCount: 0),
@@ -426,7 +334,7 @@ class AdminDemoController extends ChangeNotifier {
   final PlatformSettings settings = PlatformSettings();
 
   // ----------------------------------------------------
-  // ACTION METHODS
+  // GOVERNANCE ACTION METHODS
   // ----------------------------------------------------
 
   void approveVendor(String id) {
@@ -444,6 +352,40 @@ class AdminDemoController extends ChangeNotifier {
       vendors[index].status = ApprovalStatus.rejected;
       notifyListeners();
       unawaited(HostingerApiClient.instance.updateUserStatus(id, 'rejected'));
+    }
+  }
+
+  void suspendVendor(String id) {
+    final index = vendors.indexWhere((v) => v.id == id);
+    if (index != -1) {
+      vendors[index].status = ApprovalStatus.suspended;
+      notifyListeners();
+      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'suspended'));
+    }
+  }
+
+  void reactivateVendor(String id) {
+    final index = vendors.indexWhere((v) => v.id == id);
+    if (index != -1) {
+      vendors[index].status = ApprovalStatus.approved;
+      notifyListeners();
+      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
+    }
+  }
+
+  void updateVendorCommission(String id, double commissionRate) {
+    final index = vendors.indexWhere((v) => v.id == id);
+    if (index != -1) {
+      final sanitized = commissionRate.clamp(0.0, 50.0).toDouble();
+      vendors[index].commissionRate = sanitized;
+      notifyListeners();
+      unawaited(HostingerApiClient.instance.saveStore({
+        'id': vendors[index].id,
+        'name': vendors[index].businessName,
+        'commission_rate': sanitized,
+        'status': vendors[index].status.name,
+        'is_active': vendors[index].status == ApprovalStatus.approved,
+      }));
     }
   }
 
@@ -465,30 +407,21 @@ class AdminDemoController extends ChangeNotifier {
     }
   }
 
-  void updateOrderStatus(
-    String orderId,
-    OrderStatus newStatus, {
-    String? riderId,
-    String? riderName,
-    String? assignmentType,
-  }) {
-    final index = orders.indexWhere((o) => o.id == orderId);
+  void suspendRider(String id) {
+    final index = riders.indexWhere((r) => r.id == id);
     if (index != -1) {
-      final old = orders[index];
-      orders[index] = old.copyWith(
-        status: newStatus,
-        assignedRiderId: riderId,
-        assignedRiderName: riderName,
-        deliveryAssignmentType: assignmentType,
-      );
+      riders[index].status = ApprovalStatus.suspended;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateOrderStatus(
-        orderId,
-        newStatus,
-        assignedRiderId: riderId,
-        assignedRiderName: riderName,
-        deliveryAssignmentType: assignmentType,
-      ));
+      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'suspended'));
+    }
+  }
+
+  void reactivateRider(String id) {
+    final index = riders.indexWhere((r) => r.id == id);
+    if (index != -1) {
+      riders[index].status = ApprovalStatus.approved;
+      notifyListeners();
+      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
     }
   }
 
@@ -496,21 +429,45 @@ class AdminDemoController extends ChangeNotifier {
     final index = categories.indexWhere((c) => c.id == id);
     if (index != -1) {
       categories[index].isEnabled = enabled;
+      final c = categories[index];
       notifyListeners();
+      unawaited(HostingerApiClient.instance.saveCategory({
+        'id': c.id,
+        'name': c.name,
+        'icon_name': c.iconName,
+        'display_order': c.displayOrder,
+        'is_enabled': c.isEnabled,
+        'product_count': c.productCount,
+      }));
     }
   }
 
   void addCategory(String name, String iconName) {
-    final newId = 'CAT-${categories.length + 1}';
-    categories.add(AdminCategory(
+    final newId = 'CAT-${DateTime.now().millisecondsSinceEpoch}';
+    final cat = AdminCategory(
       id: newId,
       name: name,
       iconName: iconName,
       displayOrder: categories.length + 1,
       isEnabled: true,
       productCount: 0,
-    ));
+    );
+    categories.add(cat);
     notifyListeners();
+    unawaited(HostingerApiClient.instance.saveCategory({
+      'id': cat.id,
+      'name': cat.name,
+      'icon_name': cat.iconName,
+      'display_order': cat.displayOrder,
+      'is_enabled': cat.isEnabled,
+      'product_count': cat.productCount,
+    }));
+  }
+
+  void deleteCategory(String id) {
+    categories.removeWhere((c) => c.id == id);
+    notifyListeners();
+    unawaited(HostingerApiClient.instance.deleteCategory(id));
   }
 
   void toggleHomepageSection(String id, bool visible) {
@@ -525,8 +482,51 @@ class AdminDemoController extends ChangeNotifier {
     final index = promotions.indexWhere((p) => p.id == id);
     if (index != -1) {
       promotions[index].isActive = active;
+      final p = promotions[index];
       notifyListeners();
+      unawaited(HostingerApiClient.instance.savePromotion({
+        'id': p.id,
+        'title': p.title,
+        'store_name': p.storeName,
+        'discount_banner_text': p.discountBannerText,
+        'start_date': p.startDate.toIso8601String(),
+        'end_date': p.endDate.toIso8601String(),
+        'is_active': p.isActive,
+      }));
     }
+  }
+
+  void addPromotion({
+    required String title,
+    required String storeName,
+    required String discountBannerText,
+  }) {
+    final prom = AdminPromotionCampaign(
+      id: 'PROM-${DateTime.now().millisecondsSinceEpoch}',
+      title: title,
+      storeName: storeName.isEmpty ? 'All Batkhela Stores' : storeName,
+      discountBannerText: discountBannerText,
+      startDate: DateTime.now(),
+      endDate: DateTime.now().add(const Duration(days: 14)),
+      isActive: true,
+    );
+    promotions.insert(0, prom);
+    notifyListeners();
+    unawaited(HostingerApiClient.instance.savePromotion({
+      'id': prom.id,
+      'title': prom.title,
+      'store_name': prom.storeName,
+      'discount_banner_text': prom.discountBannerText,
+      'start_date': prom.startDate.toIso8601String(),
+      'end_date': prom.endDate.toIso8601String(),
+      'is_active': prom.isActive,
+    }));
+  }
+
+  void deletePromotion(String id) {
+    promotions.removeWhere((p) => p.id == id);
+    notifyListeners();
+    unawaited(HostingerApiClient.instance.deletePromotion(id));
   }
 
   void toggleRegionalCity(String id, bool active) {
@@ -537,28 +537,66 @@ class AdminDemoController extends ChangeNotifier {
     }
   }
 
-  void updateSettings({
+  void addRegionalCity(String cityName, String province) {
+    final trimmed = cityName.trim();
+    if (trimmed.isEmpty) return;
+    regionalCities.add(
+      AdminCityRegion(
+        id: 'CITY-${DateTime.now().millisecondsSinceEpoch}',
+        cityName: trimmed,
+        province: province.trim().isEmpty ? 'Khyber Pakhtunkhwa' : province.trim(),
+        isActive: false,
+        vendorCount: 0,
+      ),
+    );
+    notifyListeners();
+  }
+
+  Future<bool> updateSettings({
     String? marketplaceName,
     String? defaultCity,
     double? baseDeliveryFee,
+    double? perKmDeliveryFee,
+    double? freeDeliveryThreshold,
+    double? platformFee,
     double? platformCommissionPercent,
     String? supportPhone,
-  }) {
+    String? jazzcashTitle,
+    String? jazzcashNumber,
+    String? easypaisaTitle,
+    String? easypaisaNumber,
+  }) async {
     if (marketplaceName != null) settings.marketplaceName = marketplaceName;
     if (defaultCity != null) settings.defaultCity = defaultCity;
     if (baseDeliveryFee != null) settings.baseDeliveryFee = baseDeliveryFee;
-    if (platformCommissionPercent != null) settings.platformCommissionPercent = platformCommissionPercent;
+    if (perKmDeliveryFee != null) settings.perKmDeliveryFee = perKmDeliveryFee;
+    if (freeDeliveryThreshold != null) settings.freeDeliveryThreshold = freeDeliveryThreshold;
+    if (platformFee != null) settings.platformFee = platformFee;
+    if (platformCommissionPercent != null) {
+      settings.platformCommissionPercent = platformCommissionPercent;
+    }
     if (supportPhone != null) settings.supportPhone = supportPhone;
+    if (jazzcashTitle != null) settings.jazzcashTitle = jazzcashTitle;
+    if (jazzcashNumber != null) settings.jazzcashNumber = jazzcashNumber;
+    if (easypaisaTitle != null) settings.easypaisaTitle = easypaisaTitle;
+    if (easypaisaNumber != null) settings.easypaisaNumber = easypaisaNumber;
     notifyListeners();
-    unawaited(HostingerApiClient.instance.savePlatformSettings({
+    return HostingerApiClient.instance.savePlatformSettings({
       'marketplaceName': settings.marketplaceName,
       'defaultCity': settings.defaultCity,
       'currency': settings.currency,
       'baseDeliveryFee': settings.baseDeliveryFee,
+      'perKmDeliveryFee': settings.perKmDeliveryFee,
+      'freeDeliveryThreshold': settings.freeDeliveryThreshold,
+      'platformFee': settings.platformFee,
       'platformCommissionPercent': settings.platformCommissionPercent,
       'supportPhone': settings.supportPhone,
       'urduEnabled': settings.urduEnabled,
-    }));
+      'jazzcashTitle': settings.jazzcashTitle,
+      'jazzcashNumber': settings.jazzcashNumber,
+      'easypaisaTitle': settings.easypaisaTitle,
+      'easypaisaNumber': settings.easypaisaNumber,
+    });
   }
 
   Timer? _syncTimer;
@@ -579,25 +617,26 @@ class AdminDemoController extends ChangeNotifier {
     _syncStarted = false;
   }
 
+  ApprovalStatus _parseApprovalStatus(String raw) {
+    final s = raw.toLowerCase().trim();
+    if (s == 'approved' || s == 'active') return ApprovalStatus.approved;
+    if (s == 'suspended') return ApprovalStatus.suspended;
+    if (s == 'rejected') return ApprovalStatus.rejected;
+    return ApprovalStatus.pending;
+  }
+
   Future<void> syncFromMySql() async {
     if (HostingerApiClient.instance.isTestEnvironment) return;
     final state = await HostingerApiClient.instance.fetchState();
     if (state == null) return;
 
-    final rawOrders = state['orders'];
-    if (rawOrders is List && rawOrders.isNotEmpty) {
-      final liveOrders = <MarketplaceOrder>[];
-      for (final item in rawOrders) {
-        final map = item is Map<String, dynamic>
-            ? item
-            : Map<String, dynamic>.from(item as Map);
-        liveOrders.add(MarketplaceOrder.fromJson(map));
-      }
-      if (liveOrders.isNotEmpty) {
-        orders
-          ..clear()
-          ..addAll(liveOrders);
-      }
+    // Lightweight aggregate KPIs only (no individual customer/order row downloads)
+    final rawStats = state['stats'];
+    if (rawStats is Map) {
+      final totOrd = rawStats['total_orders'];
+      final totCust = rawStats['total_customers'];
+      if (totOrd is num) platformTotalOrders = totOrd.toInt();
+      if (totCust is num) platformTotalCustomers = totCust.toInt();
     }
 
     final rawStores = state['stores'];
@@ -609,14 +648,13 @@ class AdminDemoController extends ChangeNotifier {
         final storeId = map['id']?.toString() ?? '';
         final storeName = map['name']?.toString() ?? '';
         if (storeId.isEmpty || storeName.isEmpty) continue;
-        final statusStr = (map['status'] ?? 'approved').toString();
-        final appStatus = statusStr == 'approved' || statusStr == 'active'
-            ? ApprovalStatus.approved
-            : (statusStr == 'rejected' ? ApprovalStatus.rejected : ApprovalStatus.pending);
+        final appStatus = _parseApprovalStatus((map['status'] ?? 'approved').toString());
+        final comm = (map['commission_rate'] as num?)?.toDouble();
 
         final index = vendors.indexWhere((v) => v.id == storeId || v.businessName == storeName);
         if (index != -1) {
           vendors[index].status = appStatus;
+          if (comm != null) vendors[index].commissionRate = comm;
         } else {
           vendors.add(
             AdminVendorApplication(
@@ -626,7 +664,7 @@ class AdminDemoController extends ChangeNotifier {
               phone: map['phone']?.toString() ?? '+92 345 9876543',
               category: map['category_name']?.toString() ?? 'Retail Store',
               address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-              commissionRate: 10.0,
+              commissionRate: comm ?? settings.platformCommissionPercent,
               status: appStatus,
               appliedAt: DateTime.now().subtract(const Duration(days: 15)),
             ),
@@ -635,18 +673,16 @@ class AdminDemoController extends ChangeNotifier {
       }
     }
 
+    // Sync only governance partners (vendors and riders); customer accounts are omitted by API
     final rawUsers = state['users'];
     if (rawUsers is List && rawUsers.isNotEmpty) {
       for (final item in rawUsers) {
         final map = item is Map<String, dynamic>
             ? item
             : Map<String, dynamic>.from(item as Map);
-        final role = (map['role'] ?? '').toString();
+        final role = (map['role'] ?? '').toString().toLowerCase();
         final id = (map['id'] ?? '').toString();
-        final statusStr = (map['status'] ?? 'pending').toString();
-        final approvalStatus = statusStr == 'approved' || statusStr == 'active'
-            ? ApprovalStatus.approved
-            : (statusStr == 'rejected' ? ApprovalStatus.rejected : ApprovalStatus.pending);
+        final approvalStatus = _parseApprovalStatus((map['status'] ?? 'pending').toString());
 
         if (role == 'vendor') {
           final idx = vendors.indexWhere((v) => v.id == id || v.phone == map['phone']);
@@ -662,7 +698,7 @@ class AdminDemoController extends ChangeNotifier {
                 phone: map['phone']?.toString() ?? '',
                 category: map['category']?.toString() ?? 'Restaurants & BBQ',
                 address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-                commissionRate: 10.0,
+                commissionRate: settings.platformCommissionPercent,
                 status: approvalStatus,
                 appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
               ),
@@ -689,37 +725,74 @@ class AdminDemoController extends ChangeNotifier {
               ),
             );
           }
-        } else if (role == 'customer') {
-          final idx = customers.indexWhere((c) => c.id == id || c.phone == map['phone']);
-          if (idx == -1) {
-            customers.insert(
-              0,
-              AdminCustomer(
-                id: id,
-                name: map['full_name']?.toString() ?? 'Batkhela Customer',
-                phone: map['phone']?.toString() ?? '',
-                area: map['area']?.toString() ?? map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-                totalOrders: 1,
-                totalSpend: 1500.0,
-                joinedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
-                isActive: true,
-              ),
-            );
-          }
         }
       }
+    }
+
+    final rawCategories = state['categories'];
+    if (rawCategories is List && rawCategories.isNotEmpty) {
+      categories
+        ..clear()
+        ..addAll(
+          rawCategories.whereType<Map<dynamic, dynamic>>().map((raw) {
+            final map = Map<String, dynamic>.from(raw);
+            return AdminCategory(
+              id: map['id']?.toString() ?? 'CAT',
+              name: map['name']?.toString() ?? 'Category',
+              iconName: map['icon_name']?.toString() ?? map['iconName']?.toString() ?? 'store',
+              displayOrder: (map['display_order'] as num?)?.toInt() ?? 0,
+              isEnabled: map['is_enabled'] as bool? ?? map['isEnabled'] as bool? ?? true,
+              productCount: (map['product_count'] as num?)?.toInt() ?? 0,
+            );
+          }),
+        );
+    }
+
+    final rawPromotions = state['promotions'];
+    if (rawPromotions is List && rawPromotions.isNotEmpty) {
+      promotions
+        ..clear()
+        ..addAll(
+          rawPromotions.whereType<Map<dynamic, dynamic>>().map((raw) {
+            final map = Map<String, dynamic>.from(raw);
+            return AdminPromotionCampaign(
+              id: map['id']?.toString() ?? 'PROM',
+              title: map['title']?.toString() ?? 'Promotion',
+              storeName: map['store_name']?.toString() ?? map['storeName']?.toString() ?? 'Batkhela Store',
+              discountBannerText: map['discount_banner_text']?.toString() ?? map['discountBannerText']?.toString() ?? '',
+              startDate: DateTime.tryParse(map['start_date']?.toString() ?? '') ?? DateTime.now(),
+              endDate: DateTime.tryParse(map['end_date']?.toString() ?? '') ?? DateTime.now().add(const Duration(days: 7)),
+              isActive: map['is_active'] as bool? ?? map['isActive'] as bool? ?? true,
+            );
+          }),
+        );
     }
 
     final rawSettings = state['settings'];
     if (rawSettings is Map) {
       if (rawSettings['marketplaceName'] != null) settings.marketplaceName = rawSettings['marketplaceName'].toString();
       if (rawSettings['defaultCity'] != null) settings.defaultCity = rawSettings['defaultCity'].toString();
-      if (rawSettings['baseDeliveryFee'] != null) settings.baseDeliveryFee = (rawSettings['baseDeliveryFee'] as num).toDouble();
-      if (rawSettings['platformCommissionPercent'] != null) settings.platformCommissionPercent = (rawSettings['platformCommissionPercent'] as num).toDouble();
+      final baseFee = rawSettings['baseDeliveryFee'] ?? rawSettings['base_delivery_fee'];
+      final perKm = rawSettings['perKmDeliveryFee'] ?? rawSettings['per_km_delivery_fee'];
+      final freeThr = rawSettings['freeDeliveryThreshold'] ?? rawSettings['free_delivery_threshold'];
+      final platFee = rawSettings['platformFee'] ?? rawSettings['platform_fee'];
+      final commPct = rawSettings['platformCommissionPercent'] ?? rawSettings['default_commission_rate'];
+      if (baseFee is num) settings.baseDeliveryFee = baseFee.toDouble();
+      if (perKm is num) settings.perKmDeliveryFee = perKm.toDouble();
+      if (freeThr is num) settings.freeDeliveryThreshold = freeThr.toDouble();
+      if (platFee is num) settings.platformFee = platFee.toDouble();
+      if (commPct is num) settings.platformCommissionPercent = commPct.toDouble();
       if (rawSettings['supportPhone'] != null) settings.supportPhone = rawSettings['supportPhone'].toString();
+      final jcTitle = rawSettings['jazzcashTitle'] ?? rawSettings['jazzcash_title'];
+      final jcNumber = rawSettings['jazzcashNumber'] ?? rawSettings['jazzcash_number'];
+      final epTitle = rawSettings['easypaisaTitle'] ?? rawSettings['easypaisa_title'];
+      final epNumber = rawSettings['easypaisaNumber'] ?? rawSettings['easypaisa_number'];
+      if (jcTitle != null) settings.jazzcashTitle = jcTitle.toString();
+      if (jcNumber != null) settings.jazzcashNumber = jcNumber.toString();
+      if (epTitle != null) settings.easypaisaTitle = epTitle.toString();
+      if (epNumber != null) settings.easypaisaNumber = epNumber.toString();
     }
 
     notifyListeners();
   }
 }
-

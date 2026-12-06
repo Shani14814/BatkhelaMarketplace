@@ -122,7 +122,7 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text('Cash on Delivery (Batkhela)', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                  const Text('Prepaid (JazzCash / EasyPaisa)', style: TextStyle(fontSize: 10, color: Colors.grey)),
                 ],
               ),
             ),
@@ -669,7 +669,7 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Cash to Collect (COD)', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                                const Text('Prepaid Order Total', style: TextStyle(fontSize: 11, color: Colors.black54)),
                                 Text(
                                   'PKR ${liveDelivery.cashToCollect.toStringAsFixed(0)}',
                                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
@@ -828,11 +828,10 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
                                 if (proofBytes != null) {
                                   setModalState(() => isUploading = true);
                                   try {
-                                    proofUrl = await MarketplaceDataService.instance.storageRepo.uploadDeliveryProof(
-                                      deliveryId: liveDelivery.id,
-                                      riderId: 'rider_active_bk',
+                                    proofUrl = await HostingerApiClient.instance.uploadImage(
                                       bytes: proofBytes!,
-                                      fileName: proofFileName ?? 'proof.jpg',
+                                      folder: 'deliveries',
+                                      fileName: proofFileName ?? '${liveDelivery.id}_proof.jpg',
                                     );
                                   } catch (e) {
                                     if (context.mounted) {

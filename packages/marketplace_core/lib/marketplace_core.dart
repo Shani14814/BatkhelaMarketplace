@@ -38,6 +38,7 @@ export 'src/services/marketplace_data_service.dart';
 export 'src/services/realtime_subscription_manager.dart';
 export 'src/services/location/location_service.dart';
 export 'src/services/location/demo_location_service.dart';
+export 'src/services/location/native_location_service.dart';
 export 'src/services/location/rider_location_tracker.dart';
 export 'src/services/notification/push_notification_adapter.dart';
 export 'src/services/notification/notification_controller.dart';

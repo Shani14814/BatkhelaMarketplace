@@ -19,6 +19,7 @@ void main() {
   });
 
   setUp(() {
+    LocaleController.instance.resetForTesting();
     AuthService.instance.initialize(
       repository: DemoAuthRepository(),
       isDemoMode: true,
@@ -26,6 +27,7 @@ void main() {
   });
 
   tearDown(() async {
+    LocaleController.instance.resetForTesting();
     await MarketplaceDataService.instance.riderLocationTracker.stopTracking();
   });
 
@@ -51,12 +53,59 @@ void main() {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
-      await tester.enterText(find.byType(TextField), '3451234567');
+      await tester.enterText(find.byType(TextField).first, '3451234567');
       await tester.tap(find.text('Send Verification Code'));
       await tester.pumpAndSettle();
 
       expect(find.byType(OtpVerificationScreen), findsOneWidget);
       expect(find.text('Verification Code'), findsOneWidget);
+      expect(find.text('Open WhatsApp to Verify'), findsOneWidget);
+    });
+
+    testWidgets('PhoneLoginScreen supports Email OTP channel validation and dispatch', (tester) async {
+      await AuthService.instance.signOut();
+      await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
+
+      await tester.enterText(find.byType(TextField).first, '3451234567');
+      await tester.tap(find.text('Email OTP'));
+      await tester.pump();
+
+      // Missing email shows validation error
+      await tester.tap(find.text('Send Email Verification Code'));
+      await tester.pump();
+      expect(find.text('Please enter a valid email address for Email OTP'), findsOneWidget);
+
+      // Valid email navigates to OTP screen in Email mode
+      await tester.enterText(find.byType(TextField).last, 'customer@batkhela.pk');
+      await tester.tap(find.text('Send Email Verification Code'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OtpVerificationScreen), findsOneWidget);
+      expect(find.text('Email OTP Sent (customer@batkhela.pk)'), findsOneWidget);
+    });
+
+    testWidgets('LocaleController updates PhoneLoginScreen labels to Urdu cleanly', (tester) async {
+      await AuthService.instance.signOut();
+      await tester.pumpWidget(
+        AnimatedBuilder(
+          animation: LocaleController.instance,
+          builder: (context, _) => MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (ctx, child) => Directionality(
+              textDirection: LocaleController.instance.textDirection,
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const PhoneLoginScreen(),
+          ),
+        ),
+      );
+
+      expect(find.text('WhatsApp Verify'), findsOneWidget);
+      await LocaleController.instance.setLocale(const Locale('ur', 'PK'), persist: false);
+      await tester.pump();
+
+      expect(find.text('واٹس ایپ تصدیق'), findsOneWidget);
+      expect(find.text('ای میل او ٹی پی'), findsOneWidget);
     });
 
     testWidgets('OtpVerificationScreen logs in and navigates new customer to CustomerProfileSetupScreen', (tester) async {
@@ -66,7 +115,6 @@ void main() {
       ));
 
       await tester.enterText(find.byType(TextField), '123456');
-      await tester.tap(find.text('Verify & Proceed'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

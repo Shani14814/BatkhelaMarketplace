@@ -353,5 +353,45 @@ void main() {
 
       expect(find.text('Choose Image Source'), findsNothing);
     });
+
+    testWidgets('VendorDashboardScreen removes cross-store switcher and isolates orders to activeStoreId', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        VendorDemoController.instance.orders.removeWhere((o) => o.id == 'ORD-OTHER-STORE-99');
+      });
+
+      VendorDemoController.instance.activeStoreId = 'store-1';
+      VendorDemoController.instance.orders.insert(
+        0,
+        MarketplaceOrder(
+          id: 'ORD-OTHER-STORE-99',
+          orderNumber: 9999,
+          customerId: 'user-other-1',
+          vendorId: 'store-99',
+          subtotal: 500.0,
+          totalAmount: 550.0,
+          status: OrderStatus.placed,
+          deliveryAddress: 'Other Store Secret Address',
+          createdAt: DateTime.now(),
+        ),
+      );
+
+      await tester.pumpWidget(buildTestableWidget(const VendorDashboardScreen()));
+      await tester.pumpAndSettle();
+
+      // Cross-store switcher must not exist for regular vendors
+      expect(find.textContaining('Tap to Switch Store'), findsNothing);
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
+
+      // Orders from another vendorId must not render
+      expect(find.text('Order #9999'), findsNothing);
+
+      await tester.tap(find.text('Orders'));
+      await tester.pumpAndSettle();
+      expect(find.text('Order #9999'), findsNothing);
+    });
   });
 }

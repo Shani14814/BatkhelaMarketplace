@@ -106,8 +106,12 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
       preferredZone: _selectedZone,
     );
 
+    Map<String, dynamic>? savedUserMap;
     try {
-      await HostingerApiClient.instance.saveUser({
+      final res = await HostingerApiClient.instance.saveUserWithResult({
+        if (AuthService.instance.currentProfile != null &&
+            !AuthService.instance.currentProfile!.id.startsWith('demo-role-'))
+          'id': AuthService.instance.currentProfile!.id,
         'phone': _phoneCtrl.text.trim(),
         'full_name': _fullNameCtrl.text.trim(),
         'role': 'rider',
@@ -121,14 +125,19 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
         'cnic': _cnicCtrl.text.trim(),
         'preferred_zone': _selectedZone,
       });
+      if (res != null && res['user'] is Map) {
+        savedUserMap = Map<String, dynamic>.from(res['user'] as Map);
+      }
     } catch (_) {}
 
     AuthService.instance.updateCurrentProfile(
       UserProfile(
-        id: 'rider-${_phoneCtrl.text.replaceAll(RegExp(r'\D'), '')}',
+        id: savedUserMap?['id']?.toString() ??
+            'rider-${_phoneCtrl.text.replaceAll(RegExp(r'\D'), '')}',
         phone: _phoneCtrl.text.trim(),
         fullName: _fullNameCtrl.text.trim(),
         role: UserRole.rider,
+        status: 'pending',
         isActive: false,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),

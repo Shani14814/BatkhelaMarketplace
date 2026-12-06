@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../data/admin_demo_data.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -11,22 +12,105 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _selectedTabIndex = 0;
-  String _searchQuery = '';
-  String _selectedStatusFilter = 'All';
+  String _vendorSearchQuery = '';
+  String _vendorStatusFilter = 'All';
+
+  late final TextEditingController _baseDeliveryFeeCtrl;
+  late final TextEditingController _perKmFeeCtrl;
+  late final TextEditingController _freeThresholdCtrl;
+  late final TextEditingController _platformFeeCtrl;
+  late final TextEditingController _commissionCtrl;
+  late final TextEditingController _supportPhoneCtrl;
+  late final TextEditingController _jazzcashTitleCtrl;
+  late final TextEditingController _jazzcashNumberCtrl;
+  late final TextEditingController _easypaisaTitleCtrl;
+  late final TextEditingController _easypaisaNumberCtrl;
+  bool _settingsEdited = false;
+  bool _isSavingSettings = false;
+
+  static const Color _sidebarBg = Color(0xFF0F172A);
+  static const Color _sidebarFooterBg = Color(0xFF0B1120);
+  static const Color _sidebarDivider = Color(0xFF1E293B);
+  static const Color _cardBorder = Color(0xFFE2E8F0);
 
   @override
   void initState() {
     super.initState();
+    final s = AdminDemoController.instance.settings;
+    _baseDeliveryFeeCtrl = TextEditingController(text: s.baseDeliveryFee.toStringAsFixed(0));
+    _perKmFeeCtrl = TextEditingController(text: s.perKmDeliveryFee.toStringAsFixed(0));
+    _freeThresholdCtrl = TextEditingController(text: s.freeDeliveryThreshold.toStringAsFixed(0));
+    _platformFeeCtrl = TextEditingController(text: s.platformFee.toStringAsFixed(0));
+    _commissionCtrl = TextEditingController(text: s.platformCommissionPercent.toStringAsFixed(1));
+    _supportPhoneCtrl = TextEditingController(text: s.supportPhone);
+    _jazzcashTitleCtrl = TextEditingController(text: s.jazzcashTitle);
+    _jazzcashNumberCtrl = TextEditingController(text: s.jazzcashNumber);
+    _easypaisaTitleCtrl = TextEditingController(text: s.easypaisaTitle);
+    _easypaisaNumberCtrl = TextEditingController(text: s.easypaisaNumber);
+
+    AdminDemoController.instance.addListener(_syncSettingsControllers);
     AdminDemoController.instance.startLiveSync();
     MarketplaceDataService.instance.notificationController.initSession(
-      userId: 'ADMIN-ROOT-001',
+      userId: AuthService.instance.currentProfile?.id ?? 'ADMIN-ROOT-001',
       role: 'admin',
     );
   }
 
+  void _syncSettingsControllers() {
+    if (_settingsEdited || !mounted) return;
+    final s = AdminDemoController.instance.settings;
+    _baseDeliveryFeeCtrl.text = s.baseDeliveryFee.toStringAsFixed(0);
+    _perKmFeeCtrl.text = s.perKmDeliveryFee.toStringAsFixed(0);
+    _freeThresholdCtrl.text = s.freeDeliveryThreshold.toStringAsFixed(0);
+    _platformFeeCtrl.text = s.platformFee.toStringAsFixed(0);
+    _commissionCtrl.text = s.platformCommissionPercent.toStringAsFixed(1);
+    _supportPhoneCtrl.text = s.supportPhone;
+    _jazzcashTitleCtrl.text = s.jazzcashTitle;
+    _jazzcashNumberCtrl.text = s.jazzcashNumber;
+    _easypaisaTitleCtrl.text = s.easypaisaTitle;
+    _easypaisaNumberCtrl.text = s.easypaisaNumber;
+  }
+
+  @override
+  void dispose() {
+    AdminDemoController.instance.removeListener(_syncSettingsControllers);
+    AdminDemoController.instance.stopLiveSync();
+    _baseDeliveryFeeCtrl.dispose();
+    _perKmFeeCtrl.dispose();
+    _freeThresholdCtrl.dispose();
+    _platformFeeCtrl.dispose();
+    _commissionCtrl.dispose();
+    _supportPhoneCtrl.dispose();
+    _jazzcashTitleCtrl.dispose();
+    _jazzcashNumberCtrl.dispose();
+    _easypaisaTitleCtrl.dispose();
+    _easypaisaNumberCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleAdminSignOut() async {
+    AdminDemoController.instance.stopLiveSync();
+    if (!HostingerApiClient.instance.isTestEnvironment ||
+        HostingerApiClient.instance.allowPersistenceInTests) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('batkhela_admin_jwt_token');
+      } catch (_) {}
+    }
+    await AuthService.instance.signOut();
+  }
+
+  bool _isGovernanceNotification(MarketplaceNotification n) {
+    return n.type == NotificationType.newVendorKyc ||
+        n.type == NotificationType.newRiderKyc ||
+        n.type == NotificationType.systemAlert;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 1024;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 1024;
+    final horizontalPad = isDesktop ? 28.0 : 16.0;
 
     return AnimatedBuilder(
       animation: AdminDemoController.instance,
@@ -37,17 +121,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           backgroundColor: AppColors.backgroundLight,
           body: Row(
             children: [
-              // Persistent Sidebar Navigation (Desktop)
               if (isDesktop) _buildSidebar(ctrl),
-
-              // Main Content Area
               Expanded(
                 child: Column(
                   children: [
-                    _buildTopAppBar(isDesktop, ctrl),
+                    _buildTopAppBar(isDesktop, screenWidth, ctrl),
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(24.0),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontalPad,
+                          vertical: isDesktop ? 24.0 : 18.0,
+                        ),
                         child: _buildSelectedTabContent(ctrl),
                       ),
                     ),
@@ -63,29 +147,39 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ----------------------------------------------------
-  // SIDEBAR NAVIGATION
+  // SIDEBAR NAVIGATION (8 GOVERNANCE DOMAINS)
   // ----------------------------------------------------
   Widget _buildSidebar(AdminDemoController ctrl, {bool isDrawer = false}) {
     return Container(
-      width: 260,
-      color: const Color(0xFF0F172A),
+      width: 264,
+      decoration: const BoxDecoration(
+        color: _sidebarBg,
+        border: Border(right: BorderSide(color: _sidebarDivider)),
+      ),
       child: Column(
         children: [
           // Brand Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
             alignment: Alignment.centerLeft,
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
                     color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.35),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                  child: const Icon(Icons.storefront, color: Colors.white, size: 22),
+                  child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -94,16 +188,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         'BATKHELA',
                         style: TextStyle(
                           color: Colors.white,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
                           fontSize: 15,
-                          letterSpacing: 1.1,
+                          letterSpacing: 1.2,
                         ),
                       ),
+                      SizedBox(height: 2),
                       Text(
                         'Super Admin Control',
                         style: TextStyle(
                           color: Color(0xFF94A3B8),
-                          fontSize: 11,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
@@ -112,24 +208,45 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ],
             ),
           ),
-          const Divider(color: Color(0xFF1E293B), height: 1),
+          const Divider(color: _sidebarDivider, height: 1),
 
-          // Menu Items (9 Domains)
+          // Governance Menu Items (8 Domains — No Customers/Orders)
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
               children: [
-                _navItem(0, Icons.dashboard_outlined, 'Overview'),
-                _navItem(1, Icons.people_outline, 'Customers'),
-                _navItem(2, Icons.storefront_outlined, 'Vendors',
-                    badge: ctrl.vendors.where((v) => v.status == ApprovalStatus.pending).length),
-                _navItem(3, Icons.two_wheeler_outlined, 'Riders',
-                    badge: ctrl.riders.where((r) => r.status == ApprovalStatus.pending).length),
-                _navItem(4, Icons.receipt_long_outlined, 'Orders'),
-                _navItem(5, Icons.category_outlined, 'Categories'),
-                _navItem(6, Icons.view_quilt_outlined, 'Homepage'),
-                _navItem(7, Icons.campaign_outlined, 'Promotions'),
-                _navItem(8, Icons.settings_outlined, 'Settings'),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: Text(
+                    'PLATFORM GOVERNANCE',
+                    style: TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+                _navItem(0, Icons.dashboard_outlined, Icons.dashboard_rounded, 'Overview'),
+                _navItem(
+                  1,
+                  Icons.storefront_outlined,
+                  Icons.storefront_rounded,
+                  'Vendors',
+                  badge: ctrl.pendingVendorsCount,
+                ),
+                _navItem(
+                  2,
+                  Icons.two_wheeler_outlined,
+                  Icons.two_wheeler_rounded,
+                  'Riders',
+                  badge: ctrl.pendingRidersCount,
+                ),
+                _navItem(3, Icons.category_outlined, Icons.category_rounded, 'Categories'),
+                _navItem(4, Icons.view_quilt_outlined, Icons.view_quilt_rounded, 'Homepage'),
+                _navItem(5, Icons.campaign_outlined, Icons.campaign_rounded, 'Promotions'),
+                _navItem(6, Icons.map_outlined, Icons.map_rounded, 'Cities / Zones'),
+                _navItem(7, Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
               ],
             ),
           ),
@@ -138,23 +255,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: const BoxDecoration(
-              color: Color(0xFF0B1120),
-              border: Border(top: BorderSide(color: Color(0xFF1E293B))),
+              color: _sidebarFooterBg,
+              border: Border(top: BorderSide(color: _sidebarDivider)),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: AppColors.primary,
-                  child: Text('SA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'SA',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
                 ),
-                SizedBox(width: 12),
-                Expanded(
+                const SizedBox(width: 12),
+                const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Platform Admin',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
@@ -172,111 +306,199 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _navItem(int index, IconData icon, String title, {int badge = 0}) {
+  Widget _navItem(
+    int index,
+    IconData icon,
+    IconData activeIcon,
+    String title, {
+    int badge = 0,
+  }) {
     final isSelected = _selectedTabIndex == index;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 5),
       child: Material(
-        color: isSelected ? AppColors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: ListTile(
-          leading: Icon(icon, color: isSelected ? Colors.white : const Color(0xFF94A3B8), size: 20),
-          title: Text(
-            title,
-            style: TextStyle(
-              color: isSelected ? Colors.white : const Color(0xFF94A3B8),
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              fontSize: 14,
-            ),
-          ),
-          trailing: badge > 0
-              ? Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.coral,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$badge',
-                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                )
-              : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: Colors.white.withValues(alpha: 0.06),
+          splashColor: AppColors.primary.withValues(alpha: 0.25),
           onTap: () {
             setState(() => _selectedTabIndex = index);
             if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
               Navigator.pop(context);
             }
           },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.35),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isSelected ? activeIcon : icon,
+                  color: isSelected ? Colors.white : const Color(0xFF94A3B8),
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 13.5,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (badge > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.coral,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$badge',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTopAppBar(bool isDesktop, AdminDemoController ctrl) {
+  Widget _buildTopAppBar(
+    bool isDesktop,
+    double screenWidth,
+    AdminDemoController ctrl,
+  ) {
+    final showLiveText = screenWidth >= 720;
+
     return Container(
-      height: 70,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      height: 72,
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 28 : 14),
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+        border: Border(bottom: BorderSide(color: _cardBorder)),
       ),
       child: Row(
         children: [
-          if (!isDesktop)
-            IconButton(
-              icon: const Icon(Icons.menu),
-              onPressed: () => Scaffold.of(context).openDrawer(),
-            ),
-          Expanded(
-            child: Text(
-              _getTabTitle(),
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
+          if (!isDesktop) ...[
+            Builder(
+              builder: (scaffoldCtx) => IconButton(
+                icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary),
+                onPressed: () => Scaffold.of(scaffoldCtx).openDrawer(),
               ),
             ),
+            const SizedBox(width: 4),
+          ],
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _getTabTitle(),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isDesktop ? 19 : 17,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                if (isDesktop)
+                  Text(
+                    _getTabSubtitle(),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF64748B),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(width: 16),
-          // Operational Notifications Bell
-          StreamBuilder<int>(
-            stream: MarketplaceDataService.instance.notificationController.unreadCountStream,
-            initialData: MarketplaceDataService.instance.notificationController.currentUnreadCount,
+          const SizedBox(width: 12),
+
+          // Governance Notifications Bell (Pending Vendors/Riders + Governance Alerts)
+          StreamBuilder<List<MarketplaceNotification>>(
+            stream: MarketplaceDataService.instance.notificationRepo.streamNotifications(
+              userId: 'ADMIN-ROOT-001',
+              role: 'admin',
+            ),
             builder: (context, snapshot) {
-              final unread = snapshot.data ?? 0;
+              final govAlerts = (snapshot.data ?? const <MarketplaceNotification>[])
+                  .where(_isGovernanceNotification)
+                  .toList();
+              final unreadSystemAlerts = govAlerts
+                  .where((n) => n.type == NotificationType.systemAlert && !n.isRead)
+                  .length;
+              final actionableGovernanceCount =
+                  ctrl.pendingApprovalsCount + unreadSystemAlerts;
+
               return Stack(
                 alignment: Alignment.center,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.notifications_outlined, color: AppColors.textPrimary),
-                    tooltip: 'Platform Operational Alerts',
-                    onPressed: () => _showAdminNotificationsDialog(context),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _cardBorder),
+                    ),
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.notifications_outlined,
+                        color: AppColors.textPrimary,
+                        size: 20,
+                      ),
+                      tooltip: 'Partner & Platform Governance Alerts',
+                      onPressed: () => _showAdminNotificationsDialog(context, ctrl),
+                    ),
                   ),
-                  if (unread > 0)
+                  if (actionableGovernanceCount > 0)
                     Positioned(
-                      top: 8,
-                      right: 8,
+                      top: 4,
+                      right: 4,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                         decoration: BoxDecoration(
                           color: AppColors.coral,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(999),
                         ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
+                        constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                        alignment: Alignment.center,
                         child: Text(
-                          unread > 99 ? '99+' : '$unread',
+                          actionableGovernanceCount > 99
+                              ? '99+'
+                              : '$actionableGovernanceCount',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w800,
                           ),
-                          textAlign: TextAlign.center,
                         ),
                       ),
                     ),
@@ -284,29 +506,53 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               );
             },
           ),
-          const SizedBox(width: 12),
-          // Live Node Telemetry Indicator
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withAlpha(15),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.primary.withAlpha(50)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(radius: 4, backgroundColor: AppColors.primary),
-                SizedBox(width: 8),
-                Text(
-                  'Batkhela Node: LIVE',
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
+          const SizedBox(width: 10),
+
+          // Live Node Status Pill
+          if (showLiveText) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(radius: 4, backgroundColor: AppColors.primary),
+                  SizedBox(width: 8),
+                  Text(
+                    'Batkhela Node: LIVE',
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+
+          // Sign Out Button
+          OutlinedButton.icon(
+            onPressed: _handleAdminSignOut,
+            icon: const Icon(Icons.logout_rounded, size: 15, color: AppColors.error),
+            label: const Text(
+              'Sign Out',
+              style: TextStyle(
+                color: AppColors.error,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: Color(0xFFFECACA)),
+              backgroundColor: const Color(0xFFFEF2F2),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
           ),
         ],
@@ -317,25 +563,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _getTabTitle() {
     switch (_selectedTabIndex) {
       case 0:
-        return 'Operations Overview';
+        return 'Platform Governance Overview';
       case 1:
-        return 'Customer Directory';
-      case 2:
         return 'Vendor Management & Approvals';
+      case 2:
+        return 'Rider Fleet & KYC Verification';
       case 3:
-        return 'Rider Fleet & Telemetry';
-      case 4:
-        return 'Platform Orders Center';
-      case 5:
         return 'Marketplace Categories';
-      case 6:
+      case 4:
         return 'Dynamic Homepage Management';
-      case 7:
+      case 5:
         return 'Promotions & Banner Campaigns';
-      case 8:
-        return 'Platform Settings & Regional Expansion';
+      case 6:
+        return 'Cities & Delivery Zones';
+      case 7:
+        return 'Platform Governance & Settings';
       default:
         return 'Super Admin Dashboard';
+    }
+  }
+
+  String _getTabSubtitle() {
+    switch (_selectedTabIndex) {
+      case 0:
+        return 'Executive marketplace governance metrics and pending partner queues';
+      case 1:
+        return 'Approve new merchant applications, manage store status, and set commissions';
+      case 2:
+        return 'Verify rider CNIC documents, licenses, and active delivery partners';
+      case 3:
+        return 'Control category visibility, ordering, and storefront discovery';
+      case 4:
+        return 'Configure customer app homepage sections and seasonal feeds';
+      case 5:
+        return 'Manage promotional banners and merchant boost campaigns';
+      case 6:
+        return 'Enable Batkhela sub-zones and regional expansion cities';
+      case 7:
+        return 'Delivery fees, commission defaults, and platform wallet configuration';
+      default:
+        return 'Batkhela Marketplace Administration';
     }
   }
 
@@ -344,20 +611,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 0:
         return _buildOverviewTab(ctrl);
       case 1:
-        return _buildCustomersTab(ctrl);
-      case 2:
         return _buildVendorsTab(ctrl);
-      case 3:
+      case 2:
         return _buildRidersTab(ctrl);
-      case 4:
-        return _buildOrdersTab(ctrl);
-      case 5:
+      case 3:
         return _buildCategoriesTab(ctrl);
-      case 6:
+      case 4:
         return _buildHomepageTab(ctrl);
-      case 7:
+      case 5:
         return _buildPromotionsTab(ctrl);
-      case 8:
+      case 6:
+        return _buildCitiesTab(ctrl);
+      case 7:
         return _buildSettingsTab(ctrl);
       default:
         return _buildOverviewTab(ctrl);
@@ -365,18 +630,154 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ----------------------------------------------------
-  // 1. OVERVIEW TAB
+  // SHARED EXECUTIVE UI HELPERS
+  // ----------------------------------------------------
+  Widget _buildExecutiveCard({
+    required Widget child,
+    Color? borderColor,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(18),
+    EdgeInsetsGeometry? margin,
+  }) {
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor ?? _cardBorder),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x090F172A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+
+  Widget _buildStatusBadge({
+    required String label,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader({
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 600;
+          if (compact && trailing != null) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                trailing,
+              ],
+            );
+          }
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: 16),
+                trailing,
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ----------------------------------------------------
+  // 1. OVERVIEW TAB (PURE GOVERNANCE SUMMARY KPIs)
   // ----------------------------------------------------
   Widget _buildOverviewTab(AdminDemoController ctrl) {
+    final pendingVendors =
+        ctrl.vendors.where((v) => v.status == ApprovalStatus.pending).toList();
+    final pendingRiders =
+        ctrl.riders.where((r) => r.status == ApprovalStatus.pending).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 6 Platform KPIs Grid
+        // 6 High-Level Platform Governance KPIs
         LayoutBuilder(
           builder: (context, constraints) {
             final cardWidth = constraints.maxWidth > 1100
                 ? (constraints.maxWidth - 32) / 3
-                : (constraints.maxWidth > 650
+                : (constraints.maxWidth > 640
                     ? (constraints.maxWidth - 16) / 2
                     : constraints.maxWidth);
             return Wrap(
@@ -386,216 +787,228 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 SizedBox(
                   width: cardWidth,
                   child: KpiCard(
-                    title: 'Gross Platform GMV',
-                    value: 'PKR ${ctrl.todayPlatformGmv.toStringAsFixed(0)}',
-                    icon: Icons.payments_outlined,
-                    iconColor: AppColors.primary,
-                    trend: '+16.8% vs yesterday',
-                    isPositive: true,
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: KpiCard(
-                    title: 'Platform Fee Revenue',
-                    value: 'PKR ${ctrl.todayPlatformRevenue.toStringAsFixed(0)}',
-                    icon: Icons.account_balance_wallet_outlined,
-                    iconColor: AppColors.indigo,
-                    trend: '10% average take rate',
-                    isPositive: true,
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: KpiCard(
-                    title: 'Orders Today',
-                    value: '${ctrl.todayOrdersCount} Orders',
-                    icon: Icons.receipt_long_outlined,
-                    iconColor: AppColors.coral,
-                    trend: 'All in Batkhela',
-                    isPositive: true,
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: KpiCard(
                     title: 'Active Vendors',
                     value: '${ctrl.activeVendorsCount} Stores',
                     icon: Icons.storefront_outlined,
                     iconColor: AppColors.primary,
-                    trend: '${ctrl.vendors.where((v) => v.status == ApprovalStatus.pending).length} pending approval',
-                    isPositive: true,
+                    trend: '${ctrl.suspendedVendorsCount} suspended stores',
+                    isPositive: ctrl.suspendedVendorsCount == 0,
                   ),
                 ),
                 SizedBox(
                   width: cardWidth,
                   child: KpiCard(
-                    title: 'Active Riders Online',
+                    title: 'Pending Vendor Approvals',
+                    value: '${ctrl.pendingVendorsCount} Pending',
+                    icon: Icons.pending_actions_outlined,
+                    iconColor: AppColors.coral,
+                    subtitle: ctrl.pendingVendorsCount > 0
+                        ? 'Awaiting KYC review'
+                        : 'All vendor applications reviewed',
+                  ),
+                ),
+                SizedBox(
+                  width: cardWidth,
+                  child: KpiCard(
+                    title: 'Active Riders',
                     value: '${ctrl.activeRidersCount} Riders',
                     icon: Icons.two_wheeler_outlined,
                     iconColor: AppColors.indigo,
-                    subtitle: 'Avg dispatch time: 6 mins',
+                    trend: 'Verified Batkhela fleet',
+                    isPositive: true,
                   ),
                 ),
                 SizedBox(
                   width: cardWidth,
                   child: KpiCard(
-                    title: 'Registered Customers',
-                    value: '${ctrl.totalCustomersCount} Users',
-                    icon: Icons.people_outline,
+                    title: 'Pending Rider Approvals',
+                    value: '${ctrl.pendingRidersCount} Pending',
+                    icon: Icons.badge_outlined,
                     iconColor: AppColors.coral,
-                    trend: 'Batkhela Urban',
+                    subtitle: ctrl.pendingRidersCount > 0
+                        ? 'CNIC & bike docs awaiting review'
+                        : 'All rider applications cleared',
+                  ),
+                ),
+                SizedBox(
+                  width: cardWidth,
+                  child: KpiCard(
+                    title: 'Active Categories',
+                    value: '${ctrl.activeCategoriesCount} / ${ctrl.categories.length}',
+                    icon: Icons.category_outlined,
+                    iconColor: AppColors.primary,
+                    trend: 'Storefront taxonomy live',
                     isPositive: true,
+                  ),
+                ),
+                SizedBox(
+                  width: cardWidth,
+                  child: KpiCard(
+                    title: 'Active Promotions',
+                    value: '${ctrl.activePromotionsCount} Campaigns',
+                    icon: Icons.campaign_outlined,
+                    iconColor: AppColors.indigo,
+                    subtitle: '${ctrl.activeCitiesCount} active delivery zone(s)',
                   ),
                 ),
               ],
             );
           },
         ),
-        const SizedBox(height: 32),
+        const SizedBox(height: 24),
 
-        // Urgent Action Banner if approvals are pending
+        // Urgent Partner Governance Action Banner
         if (ctrl.pendingApprovalsCount > 0) ...[
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: AppColors.coral.withAlpha(15),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.coral.withAlpha(50)),
+              color: AppColors.coral.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.coral.withValues(alpha: 0.28)),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.warning_amber_rounded, color: AppColors.coral, size: 28),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 680;
+                final textBlock = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${ctrl.pendingApprovalsCount} Partner Applications Awaiting Governance Review',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: AppColors.coral,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Verify vendor merchant profiles and rider CNIC documents to expand Batkhela coverage.',
+                      style: TextStyle(fontSize: 12.5, color: Color(0xFF334155)),
+                    ),
+                  ],
+                );
+                final buttons = Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (ctrl.pendingVendorsCount > 0)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () => setState(() => _selectedTabIndex = 1),
+                        icon: const Icon(Icons.storefront_outlined, size: 16),
+                        label: Text('Review Vendors (${ctrl.pendingVendorsCount})'),
+                      ),
+                    if (ctrl.pendingRidersCount > 0)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.coral,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () => setState(() => _selectedTabIndex = 2),
+                        icon: const Icon(Icons.two_wheeler_outlined, size: 16),
+                        label: Text('Review Riders (${ctrl.pendingRidersCount})'),
+                      ),
+                  ],
+                );
+
+                if (isCompact) {
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${ctrl.pendingApprovalsCount} Partner Applications Awaiting Review',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.coral),
+                      Row(
+                        children: [
+                          const Icon(Icons.verified_user_outlined, color: AppColors.coral, size: 24),
+                          const SizedBox(width: 12),
+                          Expanded(child: textBlock),
+                        ],
                       ),
-                      const Text(
-                        'Verify vendor business credentials and rider CNIC documents to expand capacity.',
-                        style: TextStyle(fontSize: 12, color: Colors.black87),
-                      ),
+                      const SizedBox(height: 12),
+                      buttons,
                     ],
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.coral,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => setState(() => _selectedTabIndex = 2),
-                  child: const Text('Review Approvals'),
-                ),
-              ],
+                  );
+                }
+                return Row(
+                  children: [
+                    const Icon(Icons.verified_user_outlined, color: AppColors.coral, size: 28),
+                    const SizedBox(width: 16),
+                    Expanded(child: textBlock),
+                    const SizedBox(width: 16),
+                    buttons,
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 24),
         ],
 
-        // Recent Realtime Orders Stream
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Realtime Orders Stream',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            TextButton.icon(
-              onPressed: () => setState(() => _selectedTabIndex = 4),
-              icon: const Icon(Icons.arrow_forward, size: 16),
-              label: const Text('View All Orders'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _buildOrdersTable(ctrl.orders),
-      ],
-    );
-  }
+        // Quick Action Cards: Pending Vendors & Pending Riders Review Queues
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final twoCol = constraints.maxWidth >= 900;
+            final vendorQueueCard = _buildPendingVendorsQuickCard(pendingVendors);
+            final riderQueueCard = _buildPendingRidersQuickCard(pendingRiders);
 
-  // ----------------------------------------------------
-  // 2. CUSTOMERS TAB
-  // ----------------------------------------------------
-  Widget _buildCustomersTab(AdminDemoController ctrl) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Customer Management Directory',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withAlpha(20),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '${ctrl.customers.length} Registered Customers',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 12),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Table(
-            columnWidths: const {
-              0: FlexColumnWidth(1.5),
-              1: FlexColumnWidth(1.8),
-              2: FlexColumnWidth(2.5),
-              3: FlexColumnWidth(1.2),
-              4: FlexColumnWidth(1.4),
-              5: FlexColumnWidth(1.2),
-            },
-            children: [
-              TableRow(
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF8FAFC),
-                  border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-                ),
+            if (!twoCol) {
+              return Column(
                 children: [
-                  _tableHeader('Customer ID'),
-                  _tableHeader('Name & Phone'),
-                  _tableHeader('Batkhela Area'),
-                  _tableHeader('Orders'),
-                  _tableHeader('Total Spend'),
-                  _tableHeader('Status'),
+                  vendorQueueCard,
+                  const SizedBox(height: 16),
+                  riderQueueCard,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: vendorQueueCard),
+                const SizedBox(width: 16),
+                Expanded(child: riderQueueCard),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+
+        // Platform Configuration Shortcuts Card
+        _buildExecutiveCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Quick Governance Controls',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Jump directly to marketplace configuration modules without leaving your console.',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _quickControlPill(Icons.category_outlined, 'Categories (${ctrl.categories.length})', 3),
+                  _quickControlPill(Icons.view_quilt_outlined, 'Homepage Layout', 4),
+                  _quickControlPill(Icons.campaign_outlined, 'Promotions (${ctrl.activePromotionsCount})', 5),
+                  _quickControlPill(Icons.map_outlined, 'Cities / Zones (${ctrl.activeCitiesCount})', 6),
+                  _quickControlPill(
+                    Icons.settings_outlined,
+                    'Default Commission: ${ctrl.settings.platformCommissionPercent.toStringAsFixed(1)}%',
+                    7,
+                  ),
                 ],
               ),
-              ...ctrl.customers.map((c) {
-                return TableRow(
-                  decoration: const BoxDecoration(
-                    border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-                  ),
-                  children: [
-                    _tableCell(c.id),
-                    _tableCell('${c.name}\n${c.phone}', isBold: true),
-                    _tableCell(c.area),
-                    _tableCell('${c.totalOrders} orders'),
-                    _tableCell('PKR ${c.totalSpend.toStringAsFixed(0)}', isBold: true),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Chip(
-                        label: const Text('Active', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.bold)),
-                        backgroundColor: AppColors.success.withAlpha(20),
-                      ),
-                    ),
-                  ],
-                );
-              }),
             ],
           ),
         ),
@@ -603,596 +1016,893 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Widget _quickControlPill(IconData icon, String label, int tabIndex) {
+    return OutlinedButton.icon(
+      onPressed: () => setState(() => _selectedTabIndex = tabIndex),
+      icon: Icon(icon, size: 16, color: AppColors.primary),
+      label: Text(
+        label,
+        style: const TextStyle(
+          color: Color(0xFF1E293B),
+          fontWeight: FontWeight.w600,
+          fontSize: 12.5,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: const Color(0xFFF8FAFC),
+        side: const BorderSide(color: _cardBorder),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  Widget _buildPendingVendorsQuickCard(List<AdminVendorApplication> pendingVendors) {
+    return _buildExecutiveCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.storefront_rounded, color: AppColors.primary, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Pending Vendor Approvals',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _selectedTabIndex = 1),
+                child: const Text('Open Queue →'),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          if (pendingVendors.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'No pending store applications right now.',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+            )
+          else
+            ...pendingVendors.take(3).map(
+                  (v) => Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                v.businessName,
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                              ),
+                              Text(
+                                '${v.ownerName} • ${v.category}',
+                                style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            AdminDemoController.instance.approveVendor(v.id);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Vendor ${v.businessName} Approved!')),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: const Text('Approve', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingRidersQuickCard(List<AdminRiderApplication> pendingRiders) {
+    return _buildExecutiveCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.two_wheeler_rounded, color: AppColors.indigo, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Pending Rider Verifications',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _selectedTabIndex = 2),
+                child: const Text('Open Fleet →'),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          if (pendingRiders.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'No pending rider KYC checks right now.',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+            )
+          else
+            ...pendingRiders.take(3).map(
+                  (r) => Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                r.riderName,
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                              ),
+                              Text(
+                                '${r.vehicleType} • CNIC: ${r.cnic}',
+                                style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            AdminDemoController.instance.approveRider(r.id);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Rider ${r.riderName} Approved!')),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.indigo,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: const Text('Approve', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
   // ----------------------------------------------------
-  // 3. VENDORS TAB
+  // 2. VENDORS TAB (APPROVALS, STORE STATUS, COMMISSIONS)
   // ----------------------------------------------------
   Widget _buildVendorsTab(AdminDemoController ctrl) {
-    final pending = ctrl.vendors.where((v) => v.status == ApprovalStatus.pending).toList();
-    final approved = ctrl.vendors.where((v) => v.status == ApprovalStatus.approved).toList();
+    bool matchesFilter(AdminVendorApplication v) {
+      final matchesQuery = _vendorSearchQuery.isEmpty ||
+          v.businessName.toLowerCase().contains(_vendorSearchQuery.toLowerCase()) ||
+          v.ownerName.toLowerCase().contains(_vendorSearchQuery.toLowerCase()) ||
+          v.category.toLowerCase().contains(_vendorSearchQuery.toLowerCase());
+      if (!matchesQuery) return false;
+      switch (_vendorStatusFilter) {
+        case 'Pending':
+          return v.status == ApprovalStatus.pending;
+        case 'Approved':
+          return v.status == ApprovalStatus.approved;
+        case 'Suspended':
+          return v.status == ApprovalStatus.suspended;
+        default:
+          return true;
+      }
+    }
+
+    final pending = ctrl.vendors
+        .where((v) => v.status == ApprovalStatus.pending && matchesFilter(v))
+        .toList();
+    final approved = ctrl.vendors
+        .where((v) => v.status == ApprovalStatus.approved && matchesFilter(v))
+        .toList();
+    final suspendedOrRejected = ctrl.vendors
+        .where(
+          (v) =>
+              (v.status == ApprovalStatus.suspended || v.status == ApprovalStatus.rejected) &&
+              matchesFilter(v),
+        )
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Pending Queue
+        _buildSectionHeader(
+          title: 'Vendor Store Directory & Governance',
+          subtitle: 'Approve registrations, suspend/reactivate storefronts, and manage commission rates.',
+          trailing: _buildStatusBadge(
+            label: '${ctrl.activeVendorsCount} Active • ${ctrl.pendingVendorsCount} Pending',
+            color: AppColors.primary,
+          ),
+        ),
+
+        // Filter & Search Bar
+        _buildExecutiveCard(
+          margin: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final searchField = TextField(
+                decoration: InputDecoration(
+                  hintText: 'Search stores by business name, owner, or category...',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _cardBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _cardBorder),
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                ),
+                onChanged: (val) => setState(() => _vendorSearchQuery = val.trim()),
+              );
+
+              final chips = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: ['All', 'Pending', 'Approved', 'Suspended'].map((label) {
+                  final selected = _vendorStatusFilter == label;
+                  return ChoiceChip(
+                    label: Text(label),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _vendorStatusFilter = label),
+                    selectedColor: AppColors.primary.withValues(alpha: 0.14),
+                    labelStyle: TextStyle(
+                      color: selected ? AppColors.primary : const Color(0xFF475569),
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
+                  );
+                }).toList(),
+              );
+
+              if (constraints.maxWidth < 760) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [searchField, const SizedBox(height: 12), chips],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 16),
+                  chips,
+                ],
+              );
+            },
+          ),
+        ),
+
         if (pending.isNotEmpty) ...[
           Row(
             children: [
               const Text(
                 'Vendor Applications Pending Approval',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.coral),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
               ),
               const SizedBox(width: 8),
               CircleAvatar(
                 radius: 10,
                 backgroundColor: AppColors.coral,
-                child: Text('${pending.length}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                child: Text(
+                  '${pending.length}',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          ...pending.map((v) => _buildVendorApplicationCard(v, isPending: true)),
+          ...pending.map((v) => _buildVendorApplicationCard(v)),
           const SizedBox(height: 24),
         ],
 
-        // Approved Directory
         const Text(
           'Approved Marketplace Stores',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 12),
-        ...approved.map((v) => _buildVendorApplicationCard(v, isPending: false)),
-      ],
-    );
-  }
-
-  Widget _buildVendorApplicationCard(AdminVendorApplication v, {required bool isPending}) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: isPending ? AppColors.coral.withAlpha(50) : const Color(0xFFE2E8F0)),
-      ),
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: isPending ? AppColors.coral.withAlpha(20) : AppColors.primary.withAlpha(20),
-              child: Icon(Icons.storefront, color: isPending ? AppColors.coral : AppColors.primary),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Text(v.businessName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.indigo.withAlpha(20),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(v.category, style: const TextStyle(fontSize: 11, color: AppColors.indigo, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text('Owner: ${v.ownerName} • Phone: ${v.phone}', style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-                  Text(v.address, style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
-                ],
+        if (approved.isEmpty)
+          _buildExecutiveCard(
+            child: const Center(
+              child: Text(
+                'No approved stores match your current filter.',
+                style: TextStyle(color: Color(0xFF64748B)),
               ),
             ),
-            if (isPending) ...[
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  side: const BorderSide(color: AppColors.error),
-                ),
-                onPressed: () {
-                  AdminDemoController.instance.rejectVendor(v.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Vendor ${v.businessName} rejected.')),
-                  );
-                },
-                child: const Text('Reject'),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () {
-                  AdminDemoController.instance.approveVendor(v.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Vendor ${v.businessName} Approved! Store is now live.')),
-                  );
-                },
-                child: const Text('Approve Store'),
-              ),
-            ] else ...[
-              Chip(
-                label: const Text('Approved & Live', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.success.withAlpha(20),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+          )
+        else
+          ...approved.map((v) => _buildVendorApplicationCard(v)),
 
-  // ----------------------------------------------------
-  // 4. RIDERS TAB
-  // ----------------------------------------------------
-  Widget _buildRidersTab(AdminDemoController ctrl) {
-    final pending = ctrl.riders.where((r) => r.status == ApprovalStatus.pending).toList();
-    final approved = ctrl.riders.where((r) => r.status == ApprovalStatus.approved).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (pending.isNotEmpty) ...[
-          Row(
-            children: [
-              const Text(
-                'Rider Applicants Awaiting Verification',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.coral),
-              ),
-              const SizedBox(width: 8),
-              CircleAvatar(
-                radius: 10,
-                backgroundColor: AppColors.coral,
-                child: Text('${pending.length}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-              ),
-            ],
+        if (suspendedOrRejected.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text(
+            'Suspended & Declined Stores',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
           ),
           const SizedBox(height: 12),
-          ...pending.map((r) => _buildRiderCard(r, isPending: true)),
-          const SizedBox(height: 24),
+          ...suspendedOrRejected.map((v) => _buildVendorApplicationCard(v)),
         ],
-
-        const Text(
-          'Active Delivery Fleet Roster',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        ...approved.map((r) => _buildRiderCard(r, isPending: false)),
       ],
     );
   }
 
-  Widget _buildRiderCard(AdminRiderApplication r, {required bool isPending}) {
-    return Card(
+  Widget _buildVendorApplicationCard(AdminVendorApplication v) {
+    final isPending = v.status == ApprovalStatus.pending;
+    final isApproved = v.status == ApprovalStatus.approved;
+    final isSuspended = v.status == ApprovalStatus.suspended;
+
+    final badge = isPending
+        ? _buildStatusBadge(label: 'Pending Review', color: AppColors.coral)
+        : isApproved
+            ? _buildStatusBadge(label: 'Approved & Live', color: AppColors.success)
+            : isSuspended
+                ? _buildStatusBadge(label: 'Suspended', color: Colors.orange.shade800)
+                : _buildStatusBadge(label: 'Rejected', color: AppColors.error);
+
+    return _buildExecutiveCard(
       margin: const EdgeInsets.only(bottom: 12),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: isPending ? AppColors.coral.withAlpha(50) : const Color(0xFFE2E8F0)),
-      ),
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: isPending ? AppColors.coral.withAlpha(20) : AppColors.indigo.withAlpha(20),
-              child: Icon(Icons.two_wheeler, color: isPending ? AppColors.coral : AppColors.indigo),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Text(r.riderName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      Text('${r.rating} ★', style: const TextStyle(color: AppColors.warning, fontWeight: FontWeight.bold, fontSize: 12)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text('${r.vehicleType} • Plate: ${r.plateNumber} • CNIC: ${r.cnic}', style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-                  Text('${r.completedTrips} deliveries completed', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
-                ],
-              ),
-            ),
-            if (isPending) ...[
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  side: const BorderSide(color: AppColors.error),
-                ),
-                onPressed: () {
-                  AdminDemoController.instance.rejectRider(r.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Rider ${r.riderName} rejected.')),
-                  );
-                },
-                child: const Text('Decline'),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () {
-                  AdminDemoController.instance.approveRider(r.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Rider ${r.riderName} Approved for Batkhela dispatch!')),
-                  );
-                },
-                child: const Text('Approve Rider'),
-              ),
-            ] else ...[
-              Chip(
-                label: const Text('Active Partner', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.success.withAlpha(20),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+      borderColor: isPending ? AppColors.coral.withValues(alpha: 0.35) : _cardBorder,
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 760;
 
-  // ----------------------------------------------------
-  // 5. ORDERS TAB
-  // ----------------------------------------------------
-  Widget _buildOrdersTab(AdminDemoController ctrl) {
-    final filteredOrders = ctrl.orders.where((order) {
-      final matchesStatus = _selectedStatusFilter == 'All' ||
-          order.status.toDbString() == _selectedStatusFilter;
-      final matchesQuery = _searchQuery.isEmpty ||
-          order.id.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          order.deliveryAddress.toLowerCase().contains(_searchQuery.toLowerCase());
-      return matchesStatus && matchesQuery;
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Search by Order ID, Customer, or Delivery Area...',
-                  prefixIcon: Icon(Icons.search, size: 20),
-                  filled: true,
-                  fillColor: Colors.white,
-                ),
-                onChanged: (val) => setState(() => _searchQuery = val),
-              ),
-            ),
-            const SizedBox(width: 16),
-            DropdownButton<String>(
-              value: _selectedStatusFilter,
-              items: ['All', 'placed', 'preparing', 'out_for_delivery', 'delivered']
-                  .map((e) => DropdownMenuItem(value: e, child: Text(e.replaceAll('_', ' ').toUpperCase())))
-                  .toList(),
-              onChanged: (val) => setState(() => _selectedStatusFilter = val ?? 'All'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _buildOrdersTable(filteredOrders),
-      ],
-    );
-  }
-
-  Widget _buildOrdersTable(List<MarketplaceOrder> orders) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Table(
-        columnWidths: const {
-          0: FlexColumnWidth(1.2),
-          1: FlexColumnWidth(1.8),
-          2: FlexColumnWidth(2.5),
-          3: FlexColumnWidth(1.3),
-          4: FlexColumnWidth(2.0),
-          5: FlexColumnWidth(1.2),
-        },
-        children: [
-          TableRow(
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8FAFC),
-              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-            ),
+          final details = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _tableHeader('Order #'),
-              _tableHeader('Store'),
-              _tableHeader('Delivery Address'),
-              _tableHeader('Amount'),
-              _tableHeader('Status'),
-              _tableHeader('Action'),
-            ],
-          ),
-          ...orders.map((order) {
-            return TableRow(
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: isPending
+                    ? AppColors.coral.withValues(alpha: 0.14)
+                    : AppColors.primary.withValues(alpha: 0.12),
+                child: Icon(
+                  Icons.storefront_rounded,
+                  color: isPending ? AppColors.coral : AppColors.primary,
+                ),
               ),
-              children: [
-                _tableCell('#${order.orderNumber ?? order.id}'),
-                _tableCell(order.vendorId == 'VEND-001' ? 'Shinwari Tikka' : 'Swat Grocery'),
-                _tableCell(order.deliveryAddress),
-                _tableCell('PKR ${order.totalAmount.toStringAsFixed(0)}', isBold: true),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: MarketplaceStatusBadge.fromOrderStatus(order.status),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.edit_note, size: 16),
-                    label: const Text('Manage'),
-                    onPressed: () => _showOrderManageDialog(order, AdminDemoController.instance),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  void _showOrderManageDialog(MarketplaceOrder order, AdminDemoController ctrl) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        OrderStatus currentStatus = order.status;
-        String? selectedRider = order.assignedRiderName;
-
-        return StatefulBuilder(
-          builder: (dialogCtx, setDialogState) {
-            return AlertDialog(
-              backgroundColor: const Color(0xFF0F172A),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withAlpha(40),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.receipt_long, color: AppColors.primaryLight, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         Text(
-                          'Manage Order #${order.orderNumber ?? order.id}',
-                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                          v.businessName,
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                         ),
-                        Text(
-                          'Total: PKR ${order.totalAmount.toStringAsFixed(0)} • ${order.paymentMethod}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.indigo.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            v.category,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.indigo,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${v.commissionRate.toStringAsFixed(1)}% Commission',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF334155),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.white10),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('DELIVERY DESTINATION', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 4),
-                            Text(order.deliveryAddress, style: const TextStyle(color: Colors.white, fontSize: 13)),
-                            if (order.customerNotes != null && order.customerNotes!.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Text('Notes: ${order.customerNotes}', style: const TextStyle(color: Colors.amberAccent, fontSize: 12)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      const Text('UPDATE STATUS (SYNC TO APP & MYSQL)', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _statusChoiceChip(OrderStatus.placed, 'Placed', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                          _statusChoiceChip(OrderStatus.accepted, 'Accepted', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                          _statusChoiceChip(OrderStatus.preparing, 'Preparing', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                          _statusChoiceChip(OrderStatus.readyForPickup, 'Ready for Dispatch', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                          _statusChoiceChip(OrderStatus.outForDelivery, 'Out for Delivery', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                          _statusChoiceChip(OrderStatus.delivered, 'Delivered', currentStatus, (s) {
-                            setDialogState(() => currentStatus = s);
-                          }),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      const Text('DISPATCH RIDER', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: selectedRider,
-                            isExpanded: true,
-                            dropdownColor: const Color(0xFF1E293B),
-                            hint: const Text('Select Rider or Vendor Self-Delivery', style: TextStyle(color: Colors.white54, fontSize: 13)),
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
-                            items: [
-                              const DropdownMenuItem(value: 'Vendor Self-Delivery Staff', child: Text('Vendor Self-Delivery Staff')),
-                              ...ctrl.riders.where((r) => r.status == ApprovalStatus.approved).map(
-                                    (r) => DropdownMenuItem(value: r.riderName, child: Text('${r.riderName} (${r.vehicleType})')),
-                                  ),
-                            ],
-                            onChanged: (val) {
-                              setDialogState(() => selectedRider = val);
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Owner: ${v.ownerName} • Phone: ${v.phone}',
+                      style: const TextStyle(color: Color(0xFF475569), fontSize: 12.5),
+                    ),
+                    Text(
+                      v.address,
+                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                    ),
+                  ],
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            ],
+          );
+
+          final actions = Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              badge,
+              OutlinedButton.icon(
+                onPressed: () => _showCommissionDialog(v),
+                icon: const Icon(Icons.percent_rounded, size: 14),
+                label: const Text('Commission', style: TextStyle(fontSize: 12)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.indigo,
+                  side: BorderSide(color: AppColors.indigo.withValues(alpha: 0.4)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                ElevatedButton(
+              ),
+              if (isPending) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                   onPressed: () {
-                    ctrl.updateOrderStatus(
-                      order.id,
-                      currentStatus,
-                      riderName: selectedRider,
-                      assignmentType: selectedRider == 'Vendor Self-Delivery Staff' ? 'vendor_self' : 'platform_rider',
-                    );
-                    Navigator.pop(ctx);
+                    AdminDemoController.instance.rejectVendor(v.id);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Order #${order.orderNumber ?? order.id} status updated to ${currentStatus.name}!'),
-                        backgroundColor: AppColors.success,
-                      ),
+                      SnackBar(content: Text('Vendor ${v.businessName} rejected.')),
                     );
                   },
+                  child: const Text('Reject'),
+                ),
+                ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  child: const Text('Save & Sync Live'),
+                  onPressed: () {
+                    AdminDemoController.instance.approveVendor(v.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Vendor ${v.businessName} Approved! Store is now live.')),
+                    );
+                  },
+                  child: const Text('Approve Store'),
+                ),
+              ] else if (isApproved) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.orange.shade800,
+                    side: BorderSide(color: Colors.orange.shade300),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.suspendVendor(v.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Vendor ${v.businessName} suspended.')),
+                    );
+                  },
+                  child: const Text('Suspend Store', style: TextStyle(fontSize: 12)),
+                ),
+              ] else ...[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.reactivateVendor(v.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Vendor ${v.businessName} reactivated!')),
+                    );
+                  },
+                  child: const Text('Reactivate Store', style: TextStyle(fontSize: 12)),
                 ),
               ],
+            ],
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                details,
+                const SizedBox(height: 12),
+                actions,
+              ],
             );
-          },
+          }
+
+          return Row(
+            children: [
+              Expanded(child: details),
+              const SizedBox(width: 16),
+              actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showCommissionDialog(AdminVendorApplication vendor) {
+    final rateCtrl = TextEditingController(text: vendor.commissionRate.toStringAsFixed(1));
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Text('Set Commission Rate — ${vendor.businessName}'),
+          content: TextField(
+            controller: rateCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Commission Rate (%)',
+              suffixText: '%',
+              helperText: 'Allowed range: 0% to 50%',
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final parsed = double.tryParse(rateCtrl.text.trim());
+                if (parsed != null) {
+                  AdminDemoController.instance.updateVendorCommission(vendor.id, parsed);
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '${vendor.businessName} commission updated to ${parsed.clamp(0.0, 50.0).toStringAsFixed(1)}%',
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Update Commission'),
+            ),
+          ],
         );
       },
     );
   }
 
-  Widget _statusChoiceChip(OrderStatus status, String label, OrderStatus current, void Function(OrderStatus) onSelected) {
-    final isSelected = status == current;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => onSelected(status),
-      selectedColor: AppColors.primary,
-      backgroundColor: const Color(0xFF1E293B),
-      labelStyle: TextStyle(
-        color: isSelected ? Colors.white : Colors.white70,
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+  // ----------------------------------------------------
+  // 3. RIDERS TAB (APPROVALS & FLEET VERIFICATION)
+  // ----------------------------------------------------
+  Widget _buildRidersTab(AdminDemoController ctrl) {
+    final pending = ctrl.riders.where((r) => r.status == ApprovalStatus.pending).toList();
+    final approved = ctrl.riders.where((r) => r.status == ApprovalStatus.approved).toList();
+    final suspendedOrRejected = ctrl.riders
+        .where(
+          (r) => r.status == ApprovalStatus.suspended || r.status == ApprovalStatus.rejected,
+        )
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionHeader(
+          title: 'Rider Fleet Verification & Onboarding',
+          subtitle: 'Verify rider CNIC records, bike plates, and govern active fleet access.',
+          trailing: _buildStatusBadge(
+            label: '${ctrl.activeRidersCount} Verified • ${ctrl.pendingRidersCount} Pending',
+            color: AppColors.indigo,
+          ),
+        ),
+
+        if (pending.isNotEmpty) ...[
+          Row(
+            children: [
+              const Text(
+                'Rider Applicants Awaiting Verification',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
+              ),
+              const SizedBox(width: 8),
+              CircleAvatar(
+                radius: 10,
+                backgroundColor: AppColors.coral,
+                child: Text(
+                  '${pending.length}',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...pending.map(_buildRiderCard),
+          const SizedBox(height: 24),
+        ],
+
+        const Text(
+          'Active Delivery Fleet Roster',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+        ),
+        const SizedBox(height: 12),
+        ...approved.map(_buildRiderCard),
+
+        if (suspendedOrRejected.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text(
+            'Suspended & Declined Riders',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+          ),
+          const SizedBox(height: 12),
+          ...suspendedOrRejected.map(_buildRiderCard),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildRiderCard(AdminRiderApplication r) {
+    final isPending = r.status == ApprovalStatus.pending;
+    final isApproved = r.status == ApprovalStatus.approved;
+    final isSuspended = r.status == ApprovalStatus.suspended;
+
+    final badge = isPending
+        ? _buildStatusBadge(label: 'Pending KYC', color: AppColors.coral)
+        : isApproved
+            ? _buildStatusBadge(label: 'Active Partner', color: AppColors.success)
+            : isSuspended
+                ? _buildStatusBadge(label: 'Suspended', color: Colors.orange.shade800)
+                : _buildStatusBadge(label: 'Rejected', color: AppColors.error);
+
+    return _buildExecutiveCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      borderColor: isPending ? AppColors.coral.withValues(alpha: 0.35) : _cardBorder,
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 720;
+
+          final details = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: isPending
+                    ? AppColors.coral.withValues(alpha: 0.14)
+                    : AppColors.indigo.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.two_wheeler_rounded,
+                  color: isPending ? AppColors.coral : AppColors.indigo,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(r.riderName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                        Text(
+                          '${r.rating} ★',
+                          style: const TextStyle(
+                            color: AppColors.warning,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${r.vehicleType} • Plate: ${r.plateNumber} • CNIC: ${r.cnic}',
+                      style: const TextStyle(color: Color(0xFF475569), fontSize: 12.5),
+                    ),
+                    Text(
+                      '${r.completedTrips} deliveries completed • Phone: ${r.phone}',
+                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          final actions = Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              badge,
+              if (isPending) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.rejectRider(r.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Rider ${r.riderName} rejected.')),
+                    );
+                  },
+                  child: const Text('Decline'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.approveRider(r.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Rider ${r.riderName} Approved for Batkhela dispatch!')),
+                    );
+                  },
+                  child: const Text('Approve Rider'),
+                ),
+              ] else if (isApproved) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.orange.shade800,
+                    side: BorderSide(color: Colors.orange.shade300),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.suspendRider(r.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Rider ${r.riderName} suspended.')),
+                    );
+                  },
+                  child: const Text('Suspend', style: TextStyle(fontSize: 12)),
+                ),
+              ] else ...[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    AdminDemoController.instance.reactivateRider(r.id);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Rider ${r.riderName} reactivated!')),
+                    );
+                  },
+                  child: const Text('Reactivate', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ],
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [details, const SizedBox(height: 12), actions],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: details),
+              const SizedBox(width: 16),
+              actions,
+            ],
+          );
+        },
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: isSelected ? AppColors.primaryLight : Colors.white24)),
     );
   }
 
   // ----------------------------------------------------
-  // 6. CATEGORIES TAB
+  // 4. CATEGORIES TAB
   // ----------------------------------------------------
   Widget _buildCategoriesTab(AdminDemoController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Marketplace Category Catalog',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        _buildSectionHeader(
+          title: 'Marketplace Category Catalog',
+          subtitle: 'Manage customer storefront categories and ordering.',
+          trailing: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => _showAddCategoryDialog(context),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Category'),
-            ),
-          ],
+            onPressed: () => _showAddCategoryDialog(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Add Category'),
+          ),
         ),
-        const SizedBox(height: 16),
         ...ctrl.categories.map((cat) {
-          return Card(
+          return _buildExecutiveCard(
             margin: const EdgeInsets.only(bottom: 10),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: cat.isEnabled ? const Color(0xFFE2E8F0) : Colors.grey.shade300),
-            ),
-            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            borderColor: cat.isEnabled ? _cardBorder : Colors.grey.shade300,
             child: ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
-                backgroundColor: cat.isEnabled ? AppColors.primary.withAlpha(20) : Colors.grey.shade200,
-                child: Icon(Icons.category, color: cat.isEnabled ? AppColors.primary : Colors.grey),
+                backgroundColor: cat.isEnabled
+                    ? AppColors.primary.withValues(alpha: 0.12)
+                    : Colors.grey.shade200,
+                child: Icon(
+                  Icons.category_rounded,
+                  color: cat.isEnabled ? AppColors.primary : Colors.grey,
+                ),
               ),
-              title: Text(cat.name, style: TextStyle(fontWeight: FontWeight.bold, color: cat.isEnabled ? Colors.black87 : Colors.grey)),
-              subtitle: Text('Display Order: ${cat.displayOrder} • ${cat.productCount} active products in Batkhela'),
-              trailing: Switch(
-                value: cat.isEnabled,
-                activeThumbColor: AppColors.primary,
-                onChanged: (val) {
-                  ctrl.toggleCategory(cat.id, val);
-                },
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      cat.name,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: cat.isEnabled ? const Color(0xFF0F172A) : Colors.grey,
+                      ),
+                    ),
+                  ),
+                  _buildStatusBadge(
+                    label: cat.isEnabled ? 'Enabled' : 'Disabled',
+                    color: cat.isEnabled ? AppColors.success : Colors.grey.shade600,
+                  ),
+                ],
+              ),
+              subtitle: Text(
+                'Display Order: ${cat.displayOrder} • ${cat.productCount} active products in Batkhela',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Switch(
+                    value: cat.isEnabled,
+                    activeThumbColor: AppColors.primary,
+                    onChanged: (val) => ctrl.toggleCategory(cat.id, val),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+                    tooltip: 'Delete Category',
+                    onPressed: () => ctrl.deleteCategory(cat.id),
+                  ),
+                ],
               ),
             ),
           );
@@ -1208,6 +1918,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           title: const Text('Add Marketplace Category'),
           content: TextField(
             controller: nameController,
@@ -1232,44 +1943,51 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ----------------------------------------------------
-  // 7. HOMEPAGE TAB
+  // 5. HOMEPAGE TAB
   // ----------------------------------------------------
   Widget _buildHomepageTab(AdminDemoController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Dynamic Customer Homepage Section Manager',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        _buildSectionHeader(
+          title: 'Dynamic Customer Homepage Section Manager',
+          subtitle: 'Configure homepage layout sections, enable seasonal feeds, and adjust marketplace discovery ordering.',
         ),
-        const SizedBox(height: 6),
-        const Text(
-          'Configure homepage layout sections, enable seasonal feeds, and adjust marketplace discovery ordering.',
-          style: TextStyle(fontSize: 13, color: Colors.black54),
-        ),
-        const SizedBox(height: 20),
         ...ctrl.homepageSections.map((sec) {
-          return Card(
+          return _buildExecutiveCard(
             margin: const EdgeInsets.only(bottom: 12),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-            ),
-            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
-                backgroundColor: AppColors.indigo.withAlpha(20),
-                child: Text('${sec.displayOrder}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.indigo)),
+                backgroundColor: AppColors.indigo.withValues(alpha: 0.12),
+                child: Text(
+                  '${sec.displayOrder}',
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.indigo),
+                ),
               ),
-              title: Text(sec.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('Component Type: ${sec.sectionType}'),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      sec.title,
+                      style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                    ),
+                  ),
+                  _buildStatusBadge(
+                    label: sec.isVisible ? 'Visible' : 'Hidden',
+                    color: sec.isVisible ? AppColors.primary : Colors.grey.shade600,
+                  ),
+                ],
+              ),
+              subtitle: Text(
+                'Component Type: ${sec.sectionType}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
               trailing: Switch(
                 value: sec.isVisible,
                 activeThumbColor: AppColors.primary,
-                onChanged: (val) {
-                  ctrl.toggleHomepageSection(sec.id, val);
-                },
+                onChanged: (val) => ctrl.toggleHomepageSection(sec.id, val),
               ),
             ),
           );
@@ -1279,69 +1997,203 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ----------------------------------------------------
-  // 8. PROMOTIONS TAB
+  // 6. PROMOTIONS TAB
   // ----------------------------------------------------
   Widget _buildPromotionsTab(AdminDemoController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Banner Campaigns & Store Boosts',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        _buildSectionHeader(
+          title: 'Banner Campaigns & Store Boosts',
+          subtitle: 'Activate promotional hero banners and seasonal marketplace offers.',
+          trailing: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            ElevatedButton.icon(
+            onPressed: () => _showAddPromotionDialog(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('New Campaign'),
+          ),
+        ),
+        ...ctrl.promotions.map((prom) {
+          return _buildExecutiveCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: AppColors.coral.withValues(alpha: 0.14),
+                  child: const Icon(Icons.campaign_rounded, color: AppColors.coral),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(prom.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                          _buildStatusBadge(
+                            label: prom.isActive ? 'Live' : 'Paused',
+                            color: prom.isActive ? AppColors.success : Colors.grey.shade600,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Merchant: ${prom.storeName}',
+                        style: const TextStyle(color: Color(0xFF475569), fontSize: 12),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        prom.discountBannerText,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: prom.isActive,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (val) => ctrl.togglePromotion(prom.id, val),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+                  tooltip: 'Delete Promotion',
+                  onPressed: () => ctrl.deletePromotion(prom.id),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  void _showAddPromotionDialog(BuildContext context) {
+    final titleCtrl = TextEditingController();
+    final storeCtrl = TextEditingController(text: 'All Batkhela Stores');
+    final bannerTextCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Text('Create Promotion Campaign'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Campaign Title'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: storeCtrl,
+                decoration: const InputDecoration(labelText: 'Store / Merchant Name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bannerTextCtrl,
+                decoration: const InputDecoration(labelText: 'Offer Text (e.g. Flat 15% OFF)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
               onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Campaign creation dialog opened.')),
-                );
+                if (titleCtrl.text.trim().isNotEmpty) {
+                  AdminDemoController.instance.addPromotion(
+                    title: titleCtrl.text.trim(),
+                    storeName: storeCtrl.text.trim(),
+                    discountBannerText: bannerTextCtrl.text.trim(),
+                  );
+                  Navigator.pop(ctx);
+                }
               },
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('New Campaign'),
+              child: const Text('Save Campaign'),
             ),
           ],
-        ),
-        const SizedBox(height: 16),
-        ...ctrl.promotions.map((prom) {
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
+        );
+      },
+    );
+  }
+
+  // ----------------------------------------------------
+  // 7. CITIES / ZONES TAB
+  // ----------------------------------------------------
+  Widget _buildCitiesTab(AdminDemoController ctrl) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionHeader(
+          title: 'Regional Expansion Matrix',
+          subtitle: 'Manage operational cities and Batkhela delivery coverage zones.',
+          trailing: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            color: Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
+            onPressed: () => _showAddCityDialog(context),
+            icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+            label: const Text('Add City / Zone'),
+          ),
+        ),
+        ...ctrl.regionalCities.map((city) {
+          return _buildExecutiveCard(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor: city.isActive
+                    ? AppColors.primary.withValues(alpha: 0.12)
+                    : Colors.grey.shade200,
+                child: Icon(
+                  city.isActive ? Icons.location_city_rounded : Icons.location_off_outlined,
+                  color: city.isActive ? AppColors.primary : Colors.grey,
+                ),
+              ),
+              title: Row(
                 children: [
-                  CircleAvatar(
-                    backgroundColor: AppColors.coral.withAlpha(20),
-                    child: const Icon(Icons.campaign, color: AppColors.coral),
-                  ),
-                  const SizedBox(width: 16),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(prom.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        Text('Merchant: ${prom.storeName}', style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-                        const SizedBox(height: 4),
-                        Text(prom.discountBannerText, style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.bold)),
-                      ],
+                    child: Text(
+                      city.cityName,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: city.isActive ? const Color(0xFF0F172A) : Colors.grey.shade700,
+                      ),
                     ),
                   ),
-                  Switch(
-                    value: prom.isActive,
-                    activeThumbColor: AppColors.primary,
-                    onChanged: (val) {
-                      ctrl.togglePromotion(prom.id, val);
-                    },
+                  _buildStatusBadge(
+                    label: city.isActive ? 'Active Zone' : 'Planned Expansion',
+                    color: city.isActive ? AppColors.success : Colors.grey.shade600,
                   ),
                 ],
+              ),
+              subtitle: Text(
+                '${city.province} • ${city.vendorCount} Active Stores',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              trailing: Switch(
+                value: city.isActive,
+                activeThumbColor: AppColors.primary,
+                onChanged: (val) => ctrl.toggleRegionalCity(city.id, val),
               ),
             ),
           );
@@ -1350,121 +2202,266 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  void _showAddCityDialog(BuildContext context) {
+    final cityCtrl = TextEditingController();
+    final provinceCtrl = TextEditingController(text: 'Khyber Pakhtunkhwa');
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Text('Add Delivery City / Zone'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: cityCtrl,
+                decoration: const InputDecoration(labelText: 'City / Zone Name (e.g. Chakdara)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: provinceCtrl,
+                decoration: const InputDecoration(labelText: 'Province / Region'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+              onPressed: () {
+                if (cityCtrl.text.trim().isNotEmpty) {
+                  AdminDemoController.instance.addRegionalCity(
+                    cityCtrl.text.trim(),
+                    provinceCtrl.text.trim(),
+                  );
+                  Navigator.pop(ctx);
+                }
+              },
+              child: const Text('Add Zone'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   // ----------------------------------------------------
-  // 9. SETTINGS TAB
+  // 8. SETTINGS TAB
   // ----------------------------------------------------
   Widget _buildSettingsTab(AdminDemoController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Platform Governance & Regional Expansion',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        _buildSectionHeader(
+          title: 'Platform Governance & Regional Expansion',
+          subtitle: 'Manage marketplace fees, commission defaults, and receiving digital wallets.',
         ),
-        const SizedBox(height: 16),
 
-        // Branding & Fee Settings Card
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          color: Colors.white,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Marketplace Core Configuration', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                const Divider(height: 24),
-                _buildSettingRow('App Name', ctrl.settings.marketplaceName),
-                _buildSettingRow('Default Operations Hub', ctrl.settings.defaultCity),
-                _buildSettingRow('Currency Token', ctrl.settings.currency),
-                _buildSettingRow('Base Delivery Fee', 'PKR ${ctrl.settings.baseDeliveryFee.toStringAsFixed(0)}'),
-                _buildSettingRow('Platform Commission Rate', '${ctrl.settings.platformCommissionPercent.toStringAsFixed(1)}%'),
-                _buildSettingRow('Merchant Support Line', ctrl.settings.supportPhone),
-                _buildSettingRow('Urdu Localization Readiness', ctrl.settings.urduEnabled ? 'Enabled (اردو / Noto Nastaliq)' : 'Disabled'),
-              ],
-            ),
+        _buildExecutiveCard(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Marketplace Core Configuration',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Color(0xFF0F172A)),
+              ),
+              const Divider(height: 24),
+              _responsivePair(
+                left: _buildSettingsTextField(
+                  controller: _baseDeliveryFeeCtrl,
+                  label: 'Base Delivery Fee (PKR)',
+                  keyboardType: TextInputType.number,
+                ),
+                right: _buildSettingsTextField(
+                  controller: _perKmFeeCtrl,
+                  label: 'Per-KM Extra Fee (PKR)',
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _responsivePair(
+                left: _buildSettingsTextField(
+                  controller: _freeThresholdCtrl,
+                  label: 'Free Delivery Threshold (PKR)',
+                  keyboardType: TextInputType.number,
+                ),
+                right: _buildSettingsTextField(
+                  controller: _platformFeeCtrl,
+                  label: 'Platform Fee (PKR)',
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _responsivePair(
+                left: _buildSettingsTextField(
+                  controller: _commissionCtrl,
+                  label: 'Default Commission (%)',
+                  keyboardType: TextInputType.number,
+                ),
+                right: _buildSettingsTextField(
+                  controller: _supportPhoneCtrl,
+                  label: 'Merchant Support Line',
+                ),
+              ),
+              const Divider(height: 28),
+              const Text(
+                'Receiving Payment Accounts (JazzCash & EasyPaisa)',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 12),
+              _responsivePair(
+                left: _buildSettingsTextField(
+                  controller: _jazzcashTitleCtrl,
+                  label: 'JazzCash Account Title',
+                ),
+                right: _buildSettingsTextField(
+                  controller: _jazzcashNumberCtrl,
+                  label: 'JazzCash Account Number',
+                ),
+              ),
+              const SizedBox(height: 12),
+              _responsivePair(
+                left: _buildSettingsTextField(
+                  controller: _easypaisaTitleCtrl,
+                  label: 'EasyPaisa Account Title',
+                ),
+                right: _buildSettingsTextField(
+                  controller: _easypaisaNumberCtrl,
+                  label: 'EasyPaisa Account Number',
+                ),
+              ),
+              const SizedBox(height: 18),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  onPressed: _isSavingSettings
+                      ? null
+                      : () async {
+                          setState(() => _isSavingSettings = true);
+                          final ok = await ctrl.updateSettings(
+                            baseDeliveryFee: double.tryParse(_baseDeliveryFeeCtrl.text.trim()),
+                            perKmDeliveryFee: double.tryParse(_perKmFeeCtrl.text.trim()),
+                            freeDeliveryThreshold: double.tryParse(_freeThresholdCtrl.text.trim()),
+                            platformFee: double.tryParse(_platformFeeCtrl.text.trim()),
+                            platformCommissionPercent: double.tryParse(_commissionCtrl.text.trim()),
+                            supportPhone: _supportPhoneCtrl.text.trim(),
+                            jazzcashTitle: _jazzcashTitleCtrl.text.trim(),
+                            jazzcashNumber: _jazzcashNumberCtrl.text.trim(),
+                            easypaisaTitle: _easypaisaTitleCtrl.text.trim(),
+                            easypaisaNumber: _easypaisaNumberCtrl.text.trim(),
+                          );
+                          if (mounted) {
+                            setState(() {
+                              _isSavingSettings = false;
+                              if (ok) _settingsEdited = false;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? 'Platform settings & wallet accounts saved!'
+                                      : 'Failed to save platform settings to server.',
+                                ),
+                                backgroundColor: ok ? AppColors.success : AppColors.error,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.save_rounded, size: 18),
+                  label: Text(_isSavingSettings ? 'Saving...' : 'Save Platform Settings'),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
 
-        // Multi-City Expansion Matrix
-        const Text(
-          'Regional Expansion Matrix',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        // Quick link to Cities / Zones Governance Tab
+        _buildExecutiveCard(
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                child: const Icon(Icons.map_rounded, color: AppColors.primary),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Cities & Regional Coverage',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                    ),
+                    Text(
+                      '${ctrl.activeCitiesCount} of ${ctrl.regionalCities.length} regional delivery zones currently active.',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _selectedTabIndex = 6),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                label: const Text('Manage Cities / Zones'),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
-        ...ctrl.regionalCities.map((city) {
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-            ),
-            color: Colors.white,
-            child: ListTile(
-              leading: Icon(
-                city.isActive ? Icons.location_city : Icons.location_off_outlined,
-                color: city.isActive ? AppColors.primary : Colors.grey,
-              ),
-              title: Text(city.cityName, style: TextStyle(fontWeight: FontWeight.bold, color: city.isActive ? Colors.black87 : Colors.grey)),
-              subtitle: Text('${city.province} • ${city.vendorCount} Active Stores'),
-              trailing: Switch(
-                value: city.isActive,
-                activeThumbColor: AppColors.primary,
-                onChanged: (val) {
-                  ctrl.toggleRegionalCity(city.id, val);
-                },
-              ),
-            ),
-          );
-        }),
       ],
     );
   }
 
-  Widget _buildSettingRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        ],
+  Widget _responsivePair({required Widget left, required Widget right}) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 600) {
+          return Column(
+            children: [left, const SizedBox(height: 12), right],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: left),
+            const SizedBox(width: 12),
+            Expanded(child: right),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSettingsTextField({
+    required TextEditingController controller,
+    required String label,
+    TextInputType? keyboardType,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      onChanged: (_) => _settingsEdited = true,
+      decoration: InputDecoration(
+        labelText: label,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       ),
     );
   }
 
-  Widget _tableHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.all(14.0),
-      child: Text(
-        title,
-        style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF64748B), fontSize: 13),
-      ),
-    );
-  }
-
-  Widget _tableCell(String text, {bool isBold = false}) {
-    return Padding(
-      padding: const EdgeInsets.all(14.0),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-          color: Colors.black87,
-          fontSize: 13,
-        ),
-      ),
-    );
-  }
-
-  void _showAdminNotificationsDialog(BuildContext context) {
+  // ----------------------------------------------------
+  // GOVERNANCE NOTIFICATIONS MODAL (VENDORS & RIDERS ONLY)
+  // ----------------------------------------------------
+  void _showAdminNotificationsDialog(BuildContext context, AdminDemoController ctrl) {
     showDialog<void>(
       context: context,
       builder: (dialogCtx) {
@@ -1472,21 +2469,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: Container(
             width: 580,
-            height: 600,
+            height: 580,
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header
                 Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withAlpha(20),
+                        color: AppColors.primary.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.notifications_active_outlined, color: AppColors.primary, size: 22),
+                      child: const Icon(Icons.verified_user_outlined, color: AppColors.primary, size: 22),
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
@@ -1494,7 +2490,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Platform Operational Alerts',
+                            'Platform Governance Alerts',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -1502,7 +2498,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                           ),
                           Text(
-                            'Real-time system telemetry and incident stream',
+                            'Pending vendor/rider onboarding & system notices',
                             style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
@@ -1523,9 +2519,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ],
                 ),
-                const Divider(height: 24),
+                const Divider(height: 20),
 
-                // Notifications List
+                // Live Pending Partner Summary Action Tiles
+                if (ctrl.pendingVendorsCount > 0)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    leading: const Icon(Icons.storefront_rounded, color: AppColors.coral),
+                    title: Text(
+                      '${ctrl.pendingVendorsCount} Pending Vendor Registration(s)',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    ),
+                    subtitle: const Text('Tap to review and approve merchant storefronts'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(dialogCtx);
+                      setState(() => _selectedTabIndex = 1);
+                    },
+                  ),
+                if (ctrl.pendingRidersCount > 0)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    leading: const Icon(Icons.two_wheeler_rounded, color: AppColors.indigo),
+                    title: Text(
+                      '${ctrl.pendingRidersCount} Pending Rider Verification(s)',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    ),
+                    subtitle: const Text('Tap to inspect CNIC & bike documents'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(dialogCtx);
+                      setState(() => _selectedTabIndex = 2);
+                    },
+                  ),
+                if (ctrl.pendingApprovalsCount > 0) const Divider(height: 16),
+
                 Expanded(
                   child: StreamBuilder<List<MarketplaceNotification>>(
                     stream: MarketplaceDataService.instance.notificationRepo.streamNotifications(
@@ -1536,7 +2564,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                         return const Center(child: CircularProgressIndicator());
                       }
-                      final list = snapshot.data ?? [];
+                      final list = (snapshot.data ?? const <MarketplaceNotification>[])
+                          .where(_isGovernanceNotification)
+                          .toList();
                       if (list.isEmpty) {
                         return const Center(
                           child: Column(
@@ -1545,7 +2575,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               Icon(Icons.notifications_none, size: 48, color: AppColors.textTertiary),
                               SizedBox(height: 12),
                               Text(
-                                'No operational alerts',
+                                'No governance alerts',
                                 style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textSecondary),
                               ),
                             ],
@@ -1559,71 +2589,61 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         itemBuilder: (context, index) {
                           final item = list[index];
                           final isUnread = !item.isRead;
+                          final priorityColor = item.priority == NotificationPriority.urgent
+                              ? AppColors.coral
+                              : (item.priority == NotificationPriority.high
+                                  ? Colors.orange
+                                  : AppColors.primary);
 
-                          Color priorityColor;
-                          IconData priorityIcon;
-                          switch (item.priority) {
-                            case NotificationPriority.urgent:
-                              priorityColor = AppColors.coral;
-                              priorityIcon = Icons.error_outline;
-                              break;
-                            case NotificationPriority.high:
-                              priorityColor = Colors.orange;
-                              priorityIcon = Icons.warning_amber_rounded;
-                              break;
-                            case NotificationPriority.normal:
-                              priorityColor = AppColors.primary;
-                              priorityIcon = Icons.info_outline;
-                              break;
-                            case NotificationPriority.low:
-                              priorityColor = AppColors.textSecondary;
-                              priorityIcon = Icons.notifications_none;
-                              break;
-                          }
-
-                          return Container(
-                            color: isUnread ? AppColors.primary.withAlpha(10) : Colors.transparent,
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              leading: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: priorityColor.withAlpha(25),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Icon(priorityIcon, color: priorityColor, size: 20),
+                          return ListTile(
+                            tileColor: isUnread
+                                ? AppColors.primary.withValues(alpha: 0.05)
+                                : Colors.transparent,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: priorityColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      item.title,
-                                      style: TextStyle(
-                                        fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                                        fontSize: 14,
-                                        color: AppColors.textPrimary,
-                                      ),
+                              child: Icon(
+                                item.type == NotificationType.newRiderKyc
+                                    ? Icons.two_wheeler_outlined
+                                    : Icons.storefront_outlined,
+                                color: priorityColor,
+                                size: 20,
+                              ),
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.title,
+                                    style: TextStyle(
+                                      fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
+                                      fontSize: 14,
+                                      color: AppColors.textPrimary,
                                     ),
                                   ),
-                                  Text(
-                                    '${item.createdAt.hour.toString().padLeft(2, '0')}:${item.createdAt.minute.toString().padLeft(2, '0')}',
-                                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  item.body,
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                 ),
-                              ),
-                              onTap: () async {
-                                if (isUnread) {
-                                  await MarketplaceDataService.instance.notificationRepo.markAsRead(item.id);
-                                }
-                              },
+                                Text(
+                                  '${item.createdAt.hour.toString().padLeft(2, '0')}:${item.createdAt.minute.toString().padLeft(2, '0')}',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
                             ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                item.body,
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                            ),
+                            onTap: () async {
+                              if (isUnread) {
+                                await MarketplaceDataService.instance.notificationRepo.markAsRead(item.id);
+                              }
+                            },
                           );
                         },
                       );

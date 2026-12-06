@@ -17,8 +17,8 @@ void main() {
     );
   }
 
-  group('Super Admin Web Control Center Tests', () {
-    testWidgets('Admin Dashboard renders KPIs and sidebar navigation', (tester) async {
+  group('Super Admin Web Governance Control Center Tests', () {
+    testWidgets('Overview renders governance KPIs and excludes Customers and Orders tabs', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -33,17 +33,24 @@ void main() {
       expect(find.text('BATKHELA'), findsOneWidget);
       expect(find.text('Super Admin Control'), findsOneWidget);
 
-      // KPI Cards on Overview
-      expect(find.text('Gross Platform GMV'), findsOneWidget);
-      expect(find.text('Platform Fee Revenue'), findsOneWidget);
-      expect(find.text('Orders Today'), findsOneWidget);
-      expect(find.text('Active Vendors'), findsOneWidget);
+      // Customers & Orders must NOT appear anywhere in Super Admin
+      expect(find.text('Customers'), findsNothing);
+      expect(find.text('Orders'), findsNothing);
+      expect(find.text('Customer Directory'), findsNothing);
+      expect(find.text('Platform Orders Center'), findsNothing);
+      expect(find.text('Realtime Orders Stream'), findsNothing);
 
-      // Realtime orders stream
-      expect(find.text('Realtime Orders Stream'), findsOneWidget);
+      // Governance KPI Cards & Quick Action Cards on Overview
+      expect(find.text('Active Vendors'), findsOneWidget);
+      expect(find.text('Pending Vendor Approvals'), findsWidgets);
+      expect(find.text('Active Riders'), findsOneWidget);
+      expect(find.text('Pending Rider Approvals'), findsOneWidget);
+      expect(find.text('Active Categories'), findsOneWidget);
+      expect(find.text('Active Promotions'), findsOneWidget);
+      expect(find.text('Pending Rider Verifications'), findsOneWidget);
     });
 
-    testWidgets('Sidebar navigation switches across all 9 admin management domains', (tester) async {
+    testWidgets('Sidebar navigation switches across all 8 governance domains', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -54,59 +61,56 @@ void main() {
       await tester.pumpWidget(buildTestableWidget(const AdminDashboardScreen()));
       await tester.pumpAndSettle();
 
-      // 1. Customers Tab
-      await tester.tap(find.text('Customers'));
-      await tester.pumpAndSettle();
-      expect(find.text('Customer Management Directory'), findsOneWidget);
-      expect(find.textContaining('Ahmed Khan'), findsOneWidget);
-
-      // 2. Vendors Tab
+      // 1. Vendors Tab
       await tester.tap(find.text('Vendors'));
       await tester.pumpAndSettle();
+      expect(find.text('Vendor Store Directory & Governance'), findsOneWidget);
       expect(find.text('Approved Marketplace Stores'), findsOneWidget);
 
-      // 3. Riders Tab
+      // 2. Riders Tab
       await tester.tap(find.text('Riders'));
       await tester.pumpAndSettle();
+      expect(find.text('Rider Fleet Verification & Onboarding'), findsOneWidget);
       expect(find.text('Active Delivery Fleet Roster'), findsOneWidget);
 
-      // 4. Orders Tab
-      await tester.tap(find.text('Orders'));
-      await tester.pumpAndSettle();
-      expect(find.text('Search by Order ID, Customer, or Delivery Area...'), findsOneWidget);
-
-      // 5. Categories Tab
+      // 3. Categories Tab
       await tester.tap(find.text('Categories'));
       await tester.pumpAndSettle();
       expect(find.text('Marketplace Category Catalog'), findsOneWidget);
       expect(find.text('Restaurants & BBQ'), findsOneWidget);
 
-      // 6. Homepage Tab
+      // 4. Homepage Tab
       await tester.tap(find.text('Homepage'));
       await tester.pumpAndSettle();
       expect(find.text('Dynamic Customer Homepage Section Manager'), findsOneWidget);
       expect(find.text('Top Promotional Hero Banners'), findsOneWidget);
 
-      // 7. Promotions Tab
+      // 5. Promotions Tab
       await tester.tap(find.text('Promotions'));
       await tester.pumpAndSettle();
       expect(find.text('Banner Campaigns & Store Boosts'), findsOneWidget);
       expect(find.text('Batkhela Grand BBQ Festival'), findsOneWidget);
 
-      // 8. Settings Tab
+      // 6. Cities / Zones Tab
+      await tester.tap(find.text('Cities / Zones'));
+      await tester.pumpAndSettle();
+      expect(find.text('Regional Expansion Matrix'), findsOneWidget);
+      expect(find.text('Batkhela (Central & Bypass)'), findsOneWidget);
+
+      // 7. Settings Tab
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Platform Governance & Regional Expansion'), findsOneWidget);
       expect(find.text('Marketplace Core Configuration'), findsOneWidget);
-      expect(find.text('Regional Expansion Matrix'), findsOneWidget);
 
-      // 9. Back to Overview Tab
+      // 8. Back to Overview Tab
       await tester.tap(find.text('Overview'));
       await tester.pumpAndSettle();
-      expect(find.text('Gross Platform GMV'), findsOneWidget);
+      expect(find.text('Platform Governance Overview'), findsOneWidget);
+      expect(find.text('Active Vendors'), findsOneWidget);
     });
 
-    testWidgets('Vendor approval workflow updates status', (tester) async {
+    testWidgets('Vendor approval, suspension, reactivation, and commission update work', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -120,11 +124,38 @@ void main() {
       await tester.tap(find.text('Vendors'));
       await tester.pumpAndSettle();
 
+      // Approve first pending store if present
       final approveBtn = find.widgetWithText(ElevatedButton, 'Approve Store');
       if (approveBtn.evaluate().isNotEmpty) {
         await tester.tap(approveBtn.first);
         await tester.pumpAndSettle();
       }
+
+      // Suspend first approved store then reactivate it
+      final suspendBtn = find.text('Suspend Store');
+      expect(suspendBtn, findsWidgets);
+      await tester.ensureVisible(suspendBtn.first);
+      await tester.pumpAndSettle();
+      await tester.tap(suspendBtn.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Reactivate Store'), findsOneWidget);
+
+      final reactivateBtn = find.text('Reactivate Store').first;
+      await tester.ensureVisible(reactivateBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(reactivateBtn);
+      await tester.pumpAndSettle();
+
+      // Open Commission editor dialog and save updated percentage
+      final commissionBtn = find.text('Commission').first;
+      await tester.ensureVisible(commissionBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(commissionBtn);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '12.5');
+      await tester.tap(find.text('Update Commission'));
+      await tester.pumpAndSettle();
+      expect(find.text('12.5% Commission'), findsWidgets);
     });
 
     testWidgets('Rider application approval workflow updates status', (tester) async {
@@ -146,6 +177,7 @@ void main() {
         await tester.tap(approveBtn.first);
         await tester.pumpAndSettle();
       }
+      expect(find.text('Active Partner'), findsWidgets);
     });
 
     testWidgets('Category management supports toggling and Add Category dialog', (tester) async {
@@ -162,14 +194,12 @@ void main() {
       await tester.tap(find.text('Categories'));
       await tester.pumpAndSettle();
 
-      // Toggle first category switch
       final switchFinder = find.byType(Switch).first;
       final initialVal = AdminDemoController.instance.categories.first.isEnabled;
       await tester.tap(switchFinder);
       await tester.pumpAndSettle();
       expect(AdminDemoController.instance.categories.first.isEnabled, !initialVal);
 
-      // Open Add Category Dialog
       await tester.tap(find.text('Add Category'));
       await tester.pumpAndSettle();
 
@@ -192,7 +222,6 @@ void main() {
       await tester.pumpWidget(buildTestableWidget(const AdminDashboardScreen()));
       await tester.pumpAndSettle();
 
-      // Homepage toggle
       await tester.tap(find.text('Homepage'));
       await tester.pumpAndSettle();
       final homeSwitch = find.byType(Switch).first;
@@ -201,7 +230,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(AdminDemoController.instance.homepageSections.first.isVisible, !initialHomeVis);
 
-      // Promotions toggle
       await tester.tap(find.text('Promotions'));
       await tester.pumpAndSettle();
       final promSwitch = find.byType(Switch).first;
@@ -211,7 +239,37 @@ void main() {
       expect(AdminDemoController.instance.promotions.first.isActive, !initialPromActive);
     });
 
-    testWidgets('Settings tab allows multi-city regional expansion toggles', (tester) async {
+    testWidgets('Cities / Zones tab toggles expansion zones and adds new city', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(buildTestableWidget(const AdminDashboardScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Cities / Zones'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Batkhela (Central & Bypass)'), findsOneWidget);
+      expect(find.text('Timergara'), findsOneWidget);
+
+      final citySwitch = find.byType(Switch).at(1);
+      await tester.tap(citySwitch);
+      await tester.pumpAndSettle();
+      expect(AdminDemoController.instance.regionalCities[1].isActive, isTrue);
+
+      await tester.tap(find.text('Add City / Zone'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Chakdara');
+      await tester.tap(find.text('Add Zone'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chakdara'), findsOneWidget);
+    });
+
+    testWidgets('Settings tab saves fees and wallet accounts without inline Cities duplication', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -225,13 +283,33 @@ void main() {
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Batkhela (Central & Bypass)'), findsOneWidget);
-      expect(find.text('Timergara'), findsOneWidget);
+      expect(find.text('Base Delivery Fee (PKR)'), findsOneWidget);
+      expect(find.text('JazzCash Account Number'), findsOneWidget);
+      expect(find.text('EasyPaisa Account Number'), findsOneWidget);
+      expect(find.text('Save Platform Settings'), findsOneWidget);
+      expect(find.text('Manage Cities / Zones'), findsOneWidget);
 
-      final citySwitch = find.byType(Switch).at(1);
-      await tester.tap(citySwitch);
+      await tester.tap(find.text('Save Platform Settings'));
       await tester.pumpAndSettle();
-      expect(AdminDemoController.instance.regionalCities[1].isActive, isTrue);
+      expect(find.text('Platform settings & wallet accounts saved!'), findsOneWidget);
+    });
+
+    testWidgets('Governance notification bell opens partner alerts modal cleanly', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(buildTestableWidget(const AdminDashboardScreen()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.notifications_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Platform Governance Alerts'), findsOneWidget);
+      expect(find.text('Pending vendor/rider onboarding & system notices'), findsOneWidget);
     });
   });
 }

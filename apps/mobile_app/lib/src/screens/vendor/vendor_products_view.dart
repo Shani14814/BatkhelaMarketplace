@@ -887,13 +887,11 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                     if (localImageBytes != null) {
                                       setModalState(() => isUploading = true);
                                       try {
-                                        const vendorId = 'vendor_shinwari_01';
                                         final prodId = product?.id ?? 'prod_${DateTime.now().millisecondsSinceEpoch}';
-                                        final uploadedUrl = await MarketplaceDataService.instance.storageRepo.uploadProductImage(
-                                          vendorId: vendorId,
-                                          productId: prodId,
+                                        final uploadedUrl = await HostingerApiClient.instance.uploadImage(
                                           bytes: localImageBytes!,
-                                          fileName: localImageFileName ?? 'product.jpg',
+                                          folder: 'products',
+                                          fileName: localImageFileName ?? '$prodId.jpg',
                                         );
                                         finalImageUrl = uploadedUrl;
                                       } catch (e) {

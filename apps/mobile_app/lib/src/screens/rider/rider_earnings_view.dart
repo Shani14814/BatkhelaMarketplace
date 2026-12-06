@@ -128,9 +128,15 @@ class RiderEarningsView extends StatelessWidget {
               children: [
                 const Text('This Week', style: TextStyle(fontSize: 12, color: Colors.black54)),
                 const SizedBox(height: 4),
-                const Text('PKR 8,420', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                Text(
+                  'PKR ${ctrl.weekEarnings.toStringAsFixed(0)}',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
+                ),
                 const SizedBox(height: 4),
-                Text('54 trips completed', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                Text(
+                  '${ctrl.weekCompletedCount} trips completed',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                ),
               ],
             ),
           ),
@@ -149,9 +155,15 @@ class RiderEarningsView extends StatelessWidget {
               children: [
                 const Text('Average / Trip', style: TextStyle(fontSize: 12, color: Colors.black54)),
                 const SizedBox(height: 4),
-                const Text('PKR 155', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.indigo)),
+                Text(
+                  'PKR ${ctrl.averagePerTrip.toStringAsFixed(0)}',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.indigo),
+                ),
                 const SizedBox(height: 4),
-                Text('Top 5% in Batkhela', style: TextStyle(fontSize: 11, color: Colors.green.shade700, fontWeight: FontWeight.bold)),
+                Text(
+                  '${ctrl.completedAssignments.length} total trips',
+                  style: TextStyle(fontSize: 11, color: Colors.green.shade700, fontWeight: FontWeight.bold),
+                ),
               ],
             ),
           ),
@@ -161,6 +173,8 @@ class RiderEarningsView extends StatelessWidget {
   }
 
   Widget _buildEarningsBreakdownCard(BuildContext context, RiderDemoController ctrl) {
+    final baseFees = ctrl.totalDeliveryFeesEarned;
+    final tips = ctrl.totalTipsEarned;
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -178,9 +192,9 @@ class RiderEarningsView extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const Divider(height: 20),
-            _buildBreakdownRow('Base Delivery Fees', 'PKR 6,800', Icons.two_wheeler_outlined),
-            _buildBreakdownRow('Customer Cash Tips', 'PKR 1,120', Icons.favorite_outline),
-            _buildBreakdownRow('Peak Hour Fuel Allowance', 'PKR 500', Icons.local_gas_station_outlined),
+            _buildBreakdownRow('Base Delivery Fees', 'PKR ${baseFees.toStringAsFixed(0)}', Icons.two_wheeler_outlined),
+            _buildBreakdownRow('Customer Tips', 'PKR ${tips.toStringAsFixed(0)}', Icons.favorite_outline),
+            _buildBreakdownRow('Completed Trips Total', 'PKR ${(baseFees + tips).toStringAsFixed(0)}', Icons.account_balance_wallet_outlined),
           ],
         ),
       ),

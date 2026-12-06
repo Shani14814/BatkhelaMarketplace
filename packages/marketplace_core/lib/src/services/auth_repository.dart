@@ -12,8 +12,12 @@ abstract class AuthRepository {
   /// Whether a user session is active
   bool get isAuthenticated;
 
-  /// Send Phone OTP (SMS)
-  Future<void> sendPhoneOtp(String phone);
+  /// Send Phone OTP (WhatsApp Click-to-Verify or Email OTP)
+  Future<void> sendPhoneOtp(
+    String phone, {
+    String channel = 'whatsapp',
+    String? email,
+  });
 
   /// Verify Phone OTP
   Future<UserProfile?> verifyPhoneOtp({

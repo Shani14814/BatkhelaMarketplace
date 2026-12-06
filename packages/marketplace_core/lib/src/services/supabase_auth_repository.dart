@@ -39,7 +39,11 @@ class SupabaseAuthRepository implements AuthRepository {
   bool get isAuthenticated => _client.auth.currentUser != null;
 
   @override
-  Future<void> sendPhoneOtp(String phone) async {
+  Future<void> sendPhoneOtp(
+    String phone, {
+    String channel = 'whatsapp',
+    String? email,
+  }) async {
     await _client.auth.signInWithOtp(
       phone: phone,
     );

@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'auth/phone_login_screen.dart';
 import 'customer/customer_home_screen.dart';
 import 'vendor/vendor_dashboard_screen.dart';
 import 'rider/rider_home_screen.dart';
@@ -9,6 +11,9 @@ class RoleSelectorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kReleaseMode) {
+      return const PhoneLoginScreen();
+    }
     return Scaffold(
       body: Container(
         padding: const EdgeInsets.all(AppSpacing.xl),

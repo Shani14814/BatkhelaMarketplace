@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -91,13 +92,29 @@ void main() {
       await tester.tap(find.text('Open Cart'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Your Order Cart'), findsOneWidget);
+      expect(find.textContaining('Your Cart'), findsOneWidget);
       expect(find.text('Shinwari Lamb Karahi'), findsOneWidget);
       expect(find.text('Proceed to Checkout'), findsOneWidget);
     });
 
-    testWidgets('CheckoutScreen renders order items, payment selection, and places order', (tester) async {
+    testWidgets('CheckoutScreen enforces JazzCash/EasyPaisa proof without COD and places order', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CartController.instance.resetSettingsToDefaults();
+      });
+
       await AuthService.instance.signInDemo(UserRole.customer);
+      CartController.instance.applyPlatformSettings({
+        'base_delivery_fee': 60,
+        'platform_fee': 25,
+        'jazzcash_title': 'Batkhela Official JC',
+        'jazzcash_number': '0300-1234567',
+        'easypaisa_title': 'Batkhela Official EP',
+        'easypaisa_number': '0345-7654321',
+      });
 
       CartController.instance.addItem(
         testProduct,
@@ -106,15 +123,44 @@ void main() {
         quantity: 1,
       );
 
+      final validPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
-        home: const CheckoutScreen(),
+        home: CheckoutScreen(
+          testProofPicker: () async => validPng,
+        ),
       ));
+      await tester.pumpAndSettle();
 
       expect(find.text('Checkout'), findsOneWidget);
       expect(find.text('Delivery Location'), findsOneWidget);
-      expect(find.text('Select Payment Method'), findsOneWidget);
-      expect(find.textContaining('Cash on Delivery (COD)'), findsOneWidget);
+      expect(find.text('Payment Method'), findsOneWidget);
+      // COD must be completely removed
+      expect(find.textContaining('Cash on Delivery'), findsNothing);
+      expect(find.textContaining('JazzCash Mobile Account'), findsOneWidget);
+      expect(find.textContaining('EasyPaisa Mobile Account'), findsOneWidget);
+      expect(find.text('0300-1234567'), findsOneWidget);
+
+      // Attempting to place order without TID and proof must fail gracefully
+      await tester.tap(find.textContaining('Place Order'));
+      await tester.pump();
+      expect(find.byType(OrderConfirmationScreen), findsNothing);
+      ScaffoldMessenger.of(tester.element(find.text('Checkout'))).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // Enter Transaction ID and attach screenshot proof
+      final tidFinder = find.widgetWithText(TextField, 'JazzCash Transaction ID (TID) *');
+      await tester.ensureVisible(tidFinder);
+      await tester.enterText(tidFinder, 'JC-99887766');
+
+      final attachFinder = find.text('Attach Payment Screenshot *');
+      await tester.ensureVisible(attachFinder);
+      await tester.tap(attachFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Screenshot Attached'), findsOneWidget);
 
       // Tap Place Order Button
       await tester.tap(find.textContaining('Place Order'));
@@ -122,7 +168,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.byType(OrderConfirmationScreen), findsOneWidget);
-      expect(find.text('Order Placed Successfully!'), findsOneWidget);
+      expect(find.text('Order Confirmed!'), findsOneWidget);
       expect(CartController.instance.isEmpty, isTrue);
     });
   });

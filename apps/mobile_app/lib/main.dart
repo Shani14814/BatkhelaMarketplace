@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'src/screens/auth/auth_gate.dart';
 import 'src/services/live_sync_controller.dart';
@@ -58,6 +59,8 @@ void main() async {
     MarketplaceDataService.instance.initialize(isDemoMode: true);
   }
 
+  await AuthService.instance.restoreSession(verifyWithServer: true);
+  await LocaleController.instance.restoreLocale();
   LiveSyncController.instance.startLiveSync();
 
   runApp(const BatkhelaMarketplaceMobileApp());
@@ -68,11 +71,30 @@ class BatkhelaMarketplaceMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Batkhela Marketplace',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: const AuthGate(),
+    return AnimatedBuilder(
+      animation: LocaleController.instance,
+      builder: (context, _) {
+        final l10n = LocaleController.instance;
+        return MaterialApp(
+          title: 'Batkhela Marketplace',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          locale: l10n.locale,
+          supportedLocales: AppLocalizationFoundation.supportedLocales,
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          builder: (context, child) {
+            return Directionality(
+              textDirection: l10n.textDirection,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: const AuthGate(),
+        );
+      },
     );
   }
 }

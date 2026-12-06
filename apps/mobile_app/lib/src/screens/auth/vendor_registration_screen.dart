@@ -90,8 +90,12 @@ class _VendorRegistrationScreenState extends State<VendorRegistrationScreen> {
       operatingHours: '10:00 AM – 11:00 PM (Daily)',
     );
 
+    Map<String, dynamic>? savedUserMap;
     try {
-      await HostingerApiClient.instance.saveUser({
+      final res = await HostingerApiClient.instance.saveUserWithResult({
+        if (AuthService.instance.currentProfile != null &&
+            !AuthService.instance.currentProfile!.id.startsWith('demo-role-'))
+          'id': AuthService.instance.currentProfile!.id,
         'phone': _phoneCtrl.text.trim(),
         'full_name': _ownerNameCtrl.text.trim(),
         'store_name': _storeNameCtrl.text.trim(),
@@ -103,14 +107,26 @@ class _VendorRegistrationScreenState extends State<VendorRegistrationScreen> {
         'prep_time': _prepTimeCtrl.text.trim(),
         'logo_url': _selectedLogoUrl,
       });
+      if (res != null && res['user'] is Map) {
+        savedUserMap = Map<String, dynamic>.from(res['user'] as Map);
+      }
     } catch (_) {}
+
+    final resolvedId = savedUserMap?['id']?.toString() ??
+        'vend-${_phoneCtrl.text.replaceAll(RegExp(r'\D'), '')}';
+    final resolvedStoreId = savedUserMap?['store_id']?.toString();
+    if (resolvedStoreId != null && resolvedStoreId.isNotEmpty) {
+      VendorDemoController.instance.activeStoreId = resolvedStoreId;
+    }
 
     AuthService.instance.updateCurrentProfile(
       UserProfile(
-        id: 'vend-${_phoneCtrl.text.replaceAll(RegExp(r'\D'), '')}',
+        id: resolvedId,
         phone: _phoneCtrl.text.trim(),
         fullName: _ownerNameCtrl.text.trim(),
         role: UserRole.vendor,
+        storeId: resolvedStoreId,
+        status: 'pending',
         isActive: false,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),

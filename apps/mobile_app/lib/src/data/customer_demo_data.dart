@@ -66,6 +66,8 @@ class DemoStore {
   final String ownerName;
   final String phone;
   final String operatingHours;
+  final double lat;
+  final double lng;
   final List<Product> products;
 
   const DemoStore({
@@ -86,6 +88,8 @@ class DemoStore {
     this.ownerName = 'Verified Batkhela Merchant',
     this.phone = '+92 345 9876543',
     this.operatingHours = '09:00 AM – 11:00 PM (Daily)',
+    this.lat = 34.6186,
+    this.lng = 71.9723,
     this.products = const [],
   });
 
@@ -109,6 +113,8 @@ class DemoStore {
       'owner_name': ownerName,
       'phone': phone,
       'operating_hours': operatingHours,
+      'lat': lat,
+      'lng': lng,
     };
   }
 
@@ -133,6 +139,12 @@ class DemoStore {
       ownerName: json['owner_name']?.toString() ?? 'Verified Batkhela Merchant',
       phone: json['phone']?.toString() ?? '+92 345 9876543',
       operatingHours: json['operating_hours']?.toString() ?? '09:00 AM – 11:00 PM (Daily)',
+      lat: (json['lat'] as num?)?.toDouble() ??
+          (json['latitude'] as num?)?.toDouble() ??
+          34.6186,
+      lng: (json['lng'] as num?)?.toDouble() ??
+          (json['longitude'] as num?)?.toDouble() ??
+          71.9723,
       products: storeProducts,
     );
   }
@@ -143,7 +155,7 @@ class CustomerDemoData {
   static String activeDeliveryAddress = 'Main Bazaar, Near Clock Tower, Batkhela';
 
   // Promotional Hero Banners (Arby's-style crafted visual banners with product photography)
-  static const List<MarketplacePromoBanner> promoBanners = [
+  static const List<MarketplacePromoBanner> _defaultPromoBanners = [
     MarketplacePromoBanner(
       id: 'banner-1',
       title: 'FAST FOOD.\nBURGERS &\nKARAHI.',
@@ -206,8 +218,10 @@ class CustomerDemoData {
     ),
   ];
 
+  static final List<MarketplacePromoBanner> promoBanners = List<MarketplacePromoBanner>.from(_defaultPromoBanners);
+
   // Primary Categories (Icon Tiles with Emojis for Arby's-style Horizontal Carousel)
-  static const List<MarketplaceCategory> categories = [
+  static const List<MarketplaceCategory> _defaultCategories = [
     MarketplaceCategory(
       id: 'all',
       name: 'Featured',
@@ -289,6 +303,88 @@ class CustomerDemoData {
       emoji: '👞',
     ),
   ];
+
+  static final List<MarketplaceCategory> categories = List<MarketplaceCategory>.from(_defaultCategories);
+
+  /// Updates categories live from Admin MySQL persistence while keeping Featured ('all') chip first
+  static void applySyncedCategories(List<dynamic> rawCategories) {
+    if (rawCategories.isEmpty) return;
+    final synced = <MarketplaceCategory>[_defaultCategories.first];
+    for (final item in rawCategories) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final enabled = map['is_enabled'] as bool? ?? map['isEnabled'] as bool? ?? true;
+      if (!enabled) continue;
+      final rawName = (map['name'] ?? '').toString().trim();
+      if (rawName.isEmpty) continue;
+      final lower = rawName.toLowerCase();
+      final matched = _defaultCategories.cast<MarketplaceCategory?>().firstWhere(
+            (c) =>
+                c != null &&
+                c.id != 'all' &&
+                (c.name.toLowerCase() == lower ||
+                    lower.contains(c.id) ||
+                    (lower.contains('bbq') && c.id == 'restaurants')),
+            orElse: () => null,
+          );
+      if (matched != null) {
+        synced.add(matched);
+      } else {
+        synced.add(
+          MarketplaceCategory(
+            id: (map['id'] ?? lower.replaceAll(RegExp(r'[^a-z0-9]+'), '_')).toString(),
+            name: rawName,
+            urduName: rawName,
+            icon: Icons.store_rounded,
+            accentColor: const Color(0xFFC8102E),
+            emoji: '🏪',
+          ),
+        );
+      }
+    }
+    if (synced.length > 1) {
+      categories
+        ..clear()
+        ..addAll(synced);
+    }
+  }
+
+  /// Syncs active admin promotions into the homepage banner carousel
+  static void applySyncedPromotions(List<dynamic> rawPromotions) {
+    if (rawPromotions.isEmpty) return;
+    final activeProms = <MarketplacePromoBanner>[];
+    for (var i = 0; i < rawPromotions.length; i++) {
+      final item = rawPromotions[i];
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final isActive = map['is_active'] as bool? ?? map['isActive'] as bool? ?? true;
+      if (!isActive) continue;
+      final title = (map['title'] ?? '').toString().trim();
+      if (title.isEmpty) continue;
+      final fallback = _defaultPromoBanners[i % _defaultPromoBanners.length];
+      final bannerText = (map['discount_banner_text'] ?? map['discountBannerText'] ?? '').toString().trim();
+      final storeName = (map['store_name'] ?? map['storeName'] ?? 'Batkhela Offer').toString().trim();
+      activeProms.add(
+        MarketplacePromoBanner(
+          id: (map['id'] ?? 'prom-$i').toString(),
+          title: title.toUpperCase(),
+          subtitle: bannerText.isNotEmpty ? bannerText : fallback.subtitle,
+          tag: storeName.toUpperCase(),
+          ctaLabel: fallback.ctaLabel,
+          primaryColor: fallback.primaryColor,
+          accentColor: fallback.accentColor,
+          icon: fallback.icon,
+          imageUrl: fallback.imageUrl,
+          targetCategoryId: fallback.targetCategoryId,
+        ),
+      );
+    }
+    if (activeProms.isNotEmpty) {
+      promoBanners
+        ..clear()
+        ..addAll(activeProms);
+    }
+  }
 
   // 12 Comprehensive Demo Stores in Batkhela
   static final List<DemoStore> stores = [

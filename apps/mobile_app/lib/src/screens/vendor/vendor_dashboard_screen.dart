@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
-import '../../data/customer_demo_data.dart';
 import '../../data/vendor_demo_data.dart';
 import '../../widgets/notification_inbox_sheet.dart';
 import 'vendor_order_detail_screen.dart';
@@ -21,132 +20,34 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    final ctrl = VendorDemoController.instance;
+    final profile = AuthService.instance.currentProfile;
+    if (profile != null &&
+        profile.role == UserRole.vendor &&
+        !profile.id.startsWith('demo-role-') &&
+        profile.storeId != null &&
+        profile.storeId!.isNotEmpty) {
+      ctrl.lockToAuthenticatedStore(
+        storeId: profile.storeId,
+        notify: false,
+      );
+    }
     MarketplaceDataService.instance.notificationController.initSession(
-      userId: 'usr_vendor_1',
+      userId: profile?.id ?? ctrl.activeStoreId,
       role: 'vendor',
-    );
-  }
-
-  void _showVendorStoreSwitcherSheet(BuildContext context, VendorDemoController ctrl) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.72,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 48,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Switch Demo Vendor Store',
-                          style: AppTypography.headline(fontSize: 17, fontWeight: FontWeight.bold),
-                        ),
-                        const Text(
-                          'Test any of the 16 Batkhela shops with full product catalogs',
-                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: CustomerDemoData.stores.length,
-                    separatorBuilder: (_, _) => const Divider(height: 10),
-                    itemBuilder: (context, idx) {
-                      final demoStore = CustomerDemoData.stores[idx];
-                      final isSelected = demoStore.id == ctrl.activeStoreId;
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        tileColor: isSelected ? AppColors.primary.withAlpha(18) : null,
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.network(
-                            demoStore.imageUrl ?? '',
-                            width: 48,
-                            height: 48,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
-                              width: 48,
-                              height: 48,
-                              color: AppColors.primary.withAlpha(25),
-                              child: const Icon(Icons.storefront, color: AppColors.primary),
-                            ),
-                          ),
-                        ),
-                        title: Text(
-                          demoStore.name,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${demoStore.categoryName} • ${demoStore.products.length} products',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        trailing: isSelected
-                            ? const Icon(Icons.check_circle, color: AppColors.primary)
-                            : const Icon(Icons.swap_horiz, size: 18, color: AppColors.textTertiary),
-                        onTap: () {
-                          ctrl.switchActiveVendorStore(demoStore.id);
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: AppColors.primaryDark,
-                              content: Text('Switched active vendor to ${demoStore.name}'),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: VendorDemoController.instance,
+      animation: Listenable.merge([
+        VendorDemoController.instance,
+        LocaleController.instance,
+      ]),
       builder: (context, _) {
         final ctrl = VendorDemoController.instance;
+        final l10n = LocaleController.instance;
 
         return Scaffold(
           backgroundColor: const Color(0xFFFAF6F0),
@@ -164,31 +65,31 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             currentIndex: _currentIndex,
             onDestinationSelected: (index) => setState(() => _currentIndex = index),
             destinations: [
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.dashboard_outlined,
                 activeIcon: Icons.dashboard,
-                label: 'Dashboard',
+                label: l10n.tr('nav_dashboard'),
               ),
               MarketplaceNavDestination(
                 icon: Icons.receipt_long_outlined,
                 activeIcon: Icons.receipt_long,
-                label: 'Orders',
+                label: l10n.tr('nav_orders'),
                 badgeCount: ctrl.pendingOrdersCount > 0 ? ctrl.pendingOrdersCount : null,
               ),
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.inventory_2_outlined,
                 activeIcon: Icons.inventory_2,
-                label: 'Products',
+                label: l10n.tr('nav_products'),
               ),
-              const MarketplaceNavDestination(
+              MarketplaceNavDestination(
                 icon: Icons.storefront_outlined,
                 activeIcon: Icons.storefront,
-                label: 'Business',
+                label: l10n.tr('nav_business'),
               ),
               MarketplaceNavDestination(
                 icon: Icons.more_horiz,
                 activeIcon: Icons.more_horiz,
-                label: 'More',
+                label: l10n.tr('nav_more'),
                 badgeCount: ctrl.riderApplications.where((r) => r.status == RiderApplicationStatus.pending).isNotEmpty
                     ? ctrl.riderApplications.where((r) => r.status == RiderApplicationStatus.pending).length
                     : null,
@@ -212,30 +113,17 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
         scrolledUnderElevation: 0,
         titleSpacing: 16,
         toolbarHeight: 70,
-        title: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _showVendorStoreSwitcherSheet(context, ctrl),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: ctrl.store.logoUrl != null && ctrl.store.logoUrl!.isNotEmpty
-                    ? Image.network(
-                        ctrl.store.logoUrl!,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withAlpha(20),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
-                        ),
-                      )
-                    : Container(
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: ctrl.store.logoUrl != null && ctrl.store.logoUrl!.isNotEmpty
+                  ? Image.network(
+                      ctrl.store.logoUrl!,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
@@ -244,58 +132,59 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         ),
                         child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
                       ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            ctrl.store.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: AppColors.textPrimary,
-                              letterSpacing: -0.2,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.primary),
-                      ],
+                    )
+                  : Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withAlpha(20),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
                     ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: ctrl.store.isOpen ? AppColors.success : AppColors.error,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          ctrl.store.isOpen ? 'ONLINE • Tap to Switch Store' : 'OFFLINE • Paused',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: ctrl.store.isOpen ? AppColors.primary : AppColors.error,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    ctrl.store.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppColors.textPrimary,
+                      letterSpacing: -0.2,
                     ),
-                  ],
-                ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: ctrl.store.isOpen ? AppColors.success : AppColors.error,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        ctrl.store.isOpen ? 'ONLINE • Accepting Orders' : 'OFFLINE • Paused',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: ctrl.store.isOpen ? AppColors.primary : AppColors.error,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           StreamBuilder<int>(
@@ -310,7 +199,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                     icon: const Icon(Icons.notifications_outlined, color: AppColors.textPrimary),
                     onPressed: () => NotificationInboxSheet.show(
                       context,
-                      userId: 'usr_vendor_1',
+                      userId: AuthService.instance.currentProfile?.id ?? ctrl.activeStoreId,
                       role: 'vendor',
                     ),
                   ),
@@ -444,7 +333,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             children: [
               Expanded(
                 child: VendorQuickActionButton(
-                  label: 'Orders Queue',
+                  label: LocaleController.instance.tr('vendor_orders_queue'),
                   icon: Icons.receipt_long,
                   badgeCount: ctrl.pendingOrdersCount > 0 ? ctrl.pendingOrdersCount : null,
                   onTap: () => setState(() => _currentIndex = 1),
@@ -453,7 +342,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: VendorQuickActionButton(
-                  label: 'Add Product',
+                  label: LocaleController.instance.tr('vendor_add_product'),
                   icon: Icons.add_box_outlined,
                   onTap: () => setState(() => _currentIndex = 2),
                 ),
@@ -465,7 +354,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             children: [
               Expanded(
                 child: VendorQuickActionButton(
-                  label: 'Store Profile',
+                  label: LocaleController.instance.tr('vendor_store_profile'),
                   icon: Icons.storefront_outlined,
                   onTap: () => setState(() => _currentIndex = 3),
                 ),
@@ -473,7 +362,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: VendorQuickActionButton(
-                  label: 'Riders Hub',
+                  label: LocaleController.instance.tr('vendor_riders_hub'),
                   icon: Icons.two_wheeler_outlined,
                   badgeCount: ctrl.riderApplications.where((r) => r.status == RiderApplicationStatus.pending).isNotEmpty
                       ? ctrl.riderApplications.where((r) => r.status == RiderApplicationStatus.pending).length
@@ -562,7 +451,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          ...ctrl.orders.take(3).map((order) => _buildVendorOrderCard(context, order)),
+          ...ctrl.storeOrders.take(3).map((order) => _buildVendorOrderCard(context, order)),
         ],
       ),
     );
@@ -654,16 +543,16 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
         ),
         body: TabBarView(
           children: [
-            _buildOrdersFilteredList(context, ctrl.orders, stageName: 'All Orders'),
-            _buildOrdersFilteredList(context, ctrl.orders.where((o) => o.status == OrderStatus.placed).toList(), stageName: 'New Pending'),
+            _buildOrdersFilteredList(context, ctrl.storeOrders, stageName: 'All Orders'),
+            _buildOrdersFilteredList(context, ctrl.storeOrders.where((o) => o.status == OrderStatus.placed).toList(), stageName: 'New Pending'),
             _buildOrdersFilteredList(
-                context, ctrl.orders.where((o) => o.status == OrderStatus.accepted || o.status == OrderStatus.preparing).toList(), stageName: 'Preparing / Cooking'),
+                context, ctrl.storeOrders.where((o) => o.status == OrderStatus.accepted || o.status == OrderStatus.preparing).toList(), stageName: 'Preparing / Cooking'),
             _buildOrdersFilteredList(
                 context,
-                ctrl.orders.where((o) => o.status == OrderStatus.readyForPickup || o.status == OrderStatus.outForDelivery).toList(),
+                ctrl.storeOrders.where((o) => o.status == OrderStatus.readyForPickup || o.status == OrderStatus.outForDelivery).toList(),
                 stageName: 'Ready / Out for Delivery'),
             _buildOrdersFilteredList(
-                context, ctrl.orders.where((o) => o.status == OrderStatus.delivered || o.status == OrderStatus.cancelled).toList(), stageName: 'Completed / Historical'),
+                context, ctrl.storeOrders.where((o) => o.status == OrderStatus.delivered || o.status == OrderStatus.cancelled).toList(), stageName: 'Completed / Historical'),
           ],
         ),
       ),

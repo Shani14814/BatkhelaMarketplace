@@ -34,13 +34,21 @@ class CartSheet extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: ValueListenableBuilder<List<CartItem>>(
-          valueListenable: CartController.instance.itemsNotifier,
-          builder: (context, items, _) {
-            if (items.isEmpty) {
-              return _buildEmptyCart(context);
-            }
-            return _buildCartContent(context, items);
+        child: AnimatedBuilder(
+          animation: Listenable.merge([
+            CartController.instance.settingsRevisionNotifier,
+            LocaleController.instance,
+          ]),
+          builder: (context, _) {
+            return ValueListenableBuilder<List<CartItem>>(
+              valueListenable: CartController.instance.itemsNotifier,
+              builder: (context, items, _) {
+                if (items.isEmpty) {
+                  return _buildEmptyCart(context);
+                }
+                return _buildCartContent(context, items);
+              },
+            );
           },
         ),
       ),
@@ -72,19 +80,19 @@ class CartSheet extends StatelessWidget {
             child: const Icon(Icons.shopping_bag_outlined, size: 38, color: _brandRed),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Your Cart is Empty',
-            style: TextStyle(
+          Text(
+            LocaleController.instance.tr('cart_empty_title'),
+            style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w900,
               color: _textDark,
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Browse Batkhela restaurants, grocery stores & pharmacies to add items to your cart.',
+          Text(
+            LocaleController.instance.tr('cart_empty_subtitle'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: _textMuted, height: 1.4),
+            style: const TextStyle(fontSize: 13, color: _textMuted, height: 1.4),
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -100,9 +108,9 @@ class CartSheet extends StatelessWidget {
                   borderRadius: BorderRadius.circular(18),
                 ),
               ),
-              child: const Text(
-                'Explore Batkhela Marketplace',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              child: Text(
+                LocaleController.instance.tr('cart_explore_btn'),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
           ),
@@ -141,7 +149,7 @@ class CartSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Your Cart (${cart.totalItemCount})',
+                    LocaleController.instance.tr('cart_title', {'count': '${cart.totalItemCount}'}),
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w900,
@@ -151,7 +159,7 @@ class CartSheet extends StatelessWidget {
                   if (cart.currentVendorName != null) ...[
                     const SizedBox(height: 2),
                     Text(
-                      'Shop: ${cart.currentVendorName}',
+                      LocaleController.instance.tr('cart_shop', {'shop': '${cart.currentVendorName}'}),
                       style: const TextStyle(
                         fontSize: 12,
                         color: _brandRed,
@@ -164,9 +172,9 @@ class CartSheet extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => CartController.instance.clear(),
                 icon: const Icon(Icons.delete_outline_rounded, size: 17, color: _brandRed),
-                label: const Text(
-                  'Clear',
-                  style: TextStyle(
+                label: Text(
+                  LocaleController.instance.tr('cart_clear'),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: _brandRed,
@@ -301,7 +309,7 @@ class CartSheet extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Subtotal', style: TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Text(LocaleController.instance.tr('cart_subtotal'), style: const TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
                   Text('Rs. ${cart.subtotal.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: _textDark)),
                 ],
               ),
@@ -309,9 +317,9 @@ class CartSheet extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Delivery Fee', style: TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Text(LocaleController.instance.tr('cart_delivery_fee'), style: const TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
                   Text(
-                    cart.deliveryFee == 0 ? 'FREE' : 'Rs. ${cart.deliveryFee.toStringAsFixed(0)}',
+                    cart.deliveryFee == 0 ? LocaleController.instance.tr('cart_free') : 'Rs. ${cart.deliveryFee.toStringAsFixed(0)}',
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
@@ -324,7 +332,7 @@ class CartSheet extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Platform Fee', style: TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Text(LocaleController.instance.tr('cart_platform_fee'), style: const TextStyle(color: _textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
                   Text('Rs. ${cart.platformFee.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: _textDark)),
                 ],
               ),
@@ -335,9 +343,9 @@ class CartSheet extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Total Payable',
-                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, color: _textDark),
+                  Text(
+                    LocaleController.instance.tr('cart_total_payable'),
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, color: _textDark),
                   ),
                   Text(
                     'Rs. ${cart.totalAmount.toStringAsFixed(0)}',
@@ -386,9 +394,9 @@ class CartSheet extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Proceed to Checkout',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    Text(
+                      LocaleController.instance.tr('cart_proceed_checkout'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                     ),
                     Text(
                       'Rs. ${cart.totalAmount.toStringAsFixed(0)} →',

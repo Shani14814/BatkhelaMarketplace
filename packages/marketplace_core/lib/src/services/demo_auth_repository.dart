@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import '../models/user_profile.dart';
 import 'auth_repository.dart';
 import 'hostinger_api_client.dart';
@@ -22,7 +23,11 @@ class DemoAuthRepository implements AuthRepository {
   bool get isAuthenticated => _currentProfile != null;
 
   @override
-  Future<void> sendPhoneOtp(String phone) async {
+  Future<void> sendPhoneOtp(
+    String phone, {
+    String channel = 'whatsapp',
+    String? email,
+  }) async {
     // Handled in AuthService with HostingerApiClient.sendPhoneOtp
   }
 
@@ -36,27 +41,47 @@ class DemoAuthRepository implements AuthRepository {
       token: token,
     );
 
-    Map<String, dynamic>? userData;
-    if (res != null && res['ok'] == true && res['user'] is Map) {
-      userData = Map<String, dynamic>.from(res['user'] as Map);
+    if (res == null || res['ok'] != true || res['user'] is! Map) {
+      final errMsg = res?['error']?.toString() ?? 'Invalid or expired verification code';
+      throw Exception(errMsg);
     }
 
-    final userId = userData?['id']?.toString() ?? 'demo-user-${phone.replaceAll(RegExp(r'\D'), '')}';
-    final fullName = userData?['full_name']?.toString() ?? 'Batkhela Customer';
-    final roleStr = userData?['role']?.toString() ?? 'customer';
+    final jwtToken = res['token']?.toString();
+    if (jwtToken != null && jwtToken.isNotEmpty) {
+      HostingerApiClient.instance.setAuthToken(jwtToken);
+    }
+
+    final userData = Map<String, dynamic>.from(res['user'] as Map);
+    final userId = userData['id']?.toString() ?? 'user-${phone.replaceAll(RegExp(r'\D'), '')}';
+    final fullName = userData['full_name']?.toString() ?? 'Batkhela Customer';
+    final roleStr = userData['role']?.toString() ?? 'customer';
     final role = UserRole.fromString(roleStr);
+    final storeId = userData['store_id']?.toString();
+    final statusStr = userData['status']?.toString();
+    final isActive = userData['is_active'] as bool? ??
+        (statusStr == null ||
+            statusStr.toLowerCase() == 'active' ||
+            statusStr.toLowerCase() == 'approved');
 
     _currentProfile = UserProfile(
       id: userId,
-      phone: phone,
+      phone: userData['phone']?.toString() ?? phone,
       fullName: fullName,
       role: role,
-      isActive: true,
-      createdAt: DateTime.now(),
+      storeId: storeId,
+      status: statusStr,
+      isActive: isActive,
+      createdAt: DateTime.tryParse(userData['created_at']?.toString() ?? '') ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
     _authStateController.add(_currentProfile);
     return _currentProfile;
+  }
+
+  /// Syncs repository state when restoring a persisted session at app startup
+  void restoreLocalProfile(UserProfile? profile) {
+    _currentProfile = profile;
+    _authStateController.add(profile);
   }
 
   @override
@@ -64,29 +89,47 @@ class DemoAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
-    final role = email.contains('admin')
-        ? UserRole.superAdmin
-        : email.contains('vendor')
-            ? UserRole.vendor
-            : email.contains('rider')
-                ? UserRole.rider
-                : UserRole.customer;
-
-    _currentProfile = UserProfile(
-      id: 'demo-user-${email.split('@').first}',
-      phone: '+92 345 0000000',
-      fullName: email.split('@').first.toUpperCase(),
-      role: role,
-      isActive: true,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
+    // ISSUE-SEC-03: Remove client-side role escalation.
+    // Production administrator authentication verifies server-side credentials and obtains token.
+    final loginRes = await HostingerApiClient.instance.adminLogin(
+      email: email,
+      password: password,
     );
-    _authStateController.add(_currentProfile);
-    return _currentProfile;
+
+    if (loginRes != null && loginRes['ok'] == true && loginRes['user'] is Map) {
+      final userMap = Map<String, dynamic>.from(loginRes['user'] as Map);
+      final roleStr = userMap['role']?.toString() ?? 'super_admin';
+      final role = UserRole.fromString(roleStr);
+      final storeId = userMap['store_id']?.toString();
+      final statusStr = userMap['status']?.toString();
+      final isActive = userMap['is_active'] as bool? ?? true;
+
+      _currentProfile = UserProfile(
+        id: userMap['id']?.toString() ?? 'admin-1',
+        phone: userMap['phone']?.toString() ?? '+92 345 9999999',
+        fullName: userMap['full_name']?.toString() ?? 'Super Administrator',
+        role: role,
+        storeId: storeId,
+        status: statusStr,
+        isActive: isActive,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      _authStateController.add(_currentProfile);
+      return _currentProfile;
+    }
+
+    final errMsg = loginRes?['error']?.toString() ?? 'Invalid administrator credentials';
+    throw Exception(errMsg);
   }
 
   @override
   Future<UserProfile?> signInDemo(UserRole role) async {
+    // Demo authentication is strictly forbidden in production builds
+    if (kReleaseMode) {
+      throw StateError('Demo authentication is strictly disabled in production builds');
+    }
+
     String name;
     String phone;
 
@@ -115,6 +158,8 @@ class DemoAuthRepository implements AuthRepository {
       phone: phone,
       fullName: name,
       role: role,
+      storeId: role == UserRole.vendor ? 'store-1' : null,
+      status: 'active',
       isActive: true,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
@@ -125,6 +170,8 @@ class DemoAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {
+    HostingerApiClient.instance.setAuthToken(null);
+    HostingerApiClient.instance.setAdminToken(null);
     _currentProfile = null;
     _authStateController.add(null);
   }

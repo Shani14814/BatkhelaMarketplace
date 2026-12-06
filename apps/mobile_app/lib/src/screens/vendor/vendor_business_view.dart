@@ -1,4 +1,6 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/vendor_demo_data.dart';
 
@@ -333,6 +335,12 @@ class VendorBusinessView extends StatelessWidget {
     final hoursCtrl = TextEditingController(text: store.operatingHours);
     String selectedLogo = store.logoUrl ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80';
     String selectedBanner = store.bannerUrl ?? 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&q=80';
+    Uint8List? localLogoBytes;
+    String? localLogoFileName;
+    Uint8List? localBannerBytes;
+    String? localBannerFileName;
+    bool isUploading = false;
+    final picker = ImagePicker();
 
     final List<Map<String, String>> logoPresets = [
       {'label': 'Shinwari BBQ', 'url': 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80'},
@@ -383,7 +391,63 @@ class VendorBusinessView extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
 
-                    // Logo & Banner Preview & Presets
+                    // Logo & Banner Upload + Presets
+                    const Text('Store Logo & Banner', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: isUploading
+                                ? null
+                                : () async {
+                                    final picked = await picker.pickImage(
+                                      source: ImageSource.gallery,
+                                      imageQuality: 85,
+                                    );
+                                    if (picked != null) {
+                                      final bytes = await picked.readAsBytes();
+                                      setModalState(() {
+                                        localLogoBytes = bytes;
+                                        localLogoFileName = picked.name;
+                                      });
+                                    }
+                                  },
+                            icon: const Icon(Icons.storefront_outlined, size: 16),
+                            label: Text(
+                              localLogoBytes != null ? 'Logo Selected' : 'Upload Logo',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: isUploading
+                                ? null
+                                : () async {
+                                    final picked = await picker.pickImage(
+                                      source: ImageSource.gallery,
+                                      imageQuality: 85,
+                                    );
+                                    if (picked != null) {
+                                      final bytes = await picked.readAsBytes();
+                                      setModalState(() {
+                                        localBannerBytes = bytes;
+                                        localBannerFileName = picked.name;
+                                      });
+                                    }
+                                  },
+                            icon: const Icon(Icons.panorama_outlined, size: 16),
+                            label: Text(
+                              localBannerBytes != null ? 'Banner Selected' : 'Upload Banner',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     const Text('Store Logo Preset', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -472,26 +536,70 @@ class VendorBusinessView extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
-                        onPressed: () {
-                          final name = nameCtrl.text.trim();
-                          if (name.isEmpty) return;
+                        onPressed: isUploading
+                            ? null
+                            : () async {
+                                final name = nameCtrl.text.trim();
+                                if (name.isEmpty) return;
 
-                          VendorDemoController.instance.updateStoreProfile(
-                            name: name,
-                            category: catCtrl.text.trim(),
-                            phone: phoneCtrl.text.trim(),
-                            address: addrCtrl.text.trim(),
-                            operatingHours: hoursCtrl.text.trim(),
-                            logoUrl: selectedLogo,
-                            bannerUrl: selectedBanner,
-                          );
+                                String finalLogo = selectedLogo;
+                                String finalBanner = selectedBanner;
+                                if (localLogoBytes != null || localBannerBytes != null) {
+                                  setModalState(() => isUploading = true);
+                                  try {
+                                    if (localLogoBytes != null) {
+                                      finalLogo = await HostingerApiClient.instance.uploadImage(
+                                        bytes: localLogoBytes!,
+                                        folder: 'stores',
+                                        fileName: localLogoFileName ?? 'store_logo.jpg',
+                                      );
+                                    }
+                                    if (localBannerBytes != null) {
+                                      finalBanner = await HostingerApiClient.instance.uploadImage(
+                                        bytes: localBannerBytes!,
+                                        folder: 'stores',
+                                        fileName: localBannerFileName ?? 'store_banner.jpg',
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (sheetContext.mounted) {
+                                      setModalState(() => isUploading = false);
+                                    }
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Store image upload failed: $e')),
+                                      );
+                                    }
+                                    return;
+                                  }
+                                }
 
-                          Navigator.of(sheetContext).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Store profile updated successfully!')),
-                          );
-                        },
-                        child: const Text('Save Store Changes', style: TextStyle(fontWeight: FontWeight.bold)),
+                                VendorDemoController.instance.updateStoreProfile(
+                                  name: name,
+                                  category: catCtrl.text.trim(),
+                                  phone: phoneCtrl.text.trim(),
+                                  address: addrCtrl.text.trim(),
+                                  operatingHours: hoursCtrl.text.trim(),
+                                  logoUrl: finalLogo,
+                                  bannerUrl: finalBanner,
+                                );
+
+                                if (sheetContext.mounted) {
+                                  Navigator.of(sheetContext).pop();
+                                }
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Store profile updated successfully!')),
+                                  );
+                                }
+                              },
+                        child: isUploading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Text('Save Store Changes', style: TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],

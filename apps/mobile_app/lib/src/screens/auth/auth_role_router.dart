@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'phone_login_screen.dart';
 import '../customer/customer_home_screen.dart';
 import '../vendor/vendor_dashboard_screen.dart';
 import 'vendor_pending_approval_screen.dart';
@@ -19,18 +21,38 @@ class AuthRoleRouter {
         destination = const CustomerHomeScreen();
         break;
       case UserRole.vendor:
-        destination = VendorDemoController.instance.isCurrentVendorVerified
-            ? const VendorDashboardScreen()
-            : const VendorPendingApprovalScreen();
+        final profile = AuthService.instance.currentProfile;
+        if (profile != null && !profile.id.startsWith('demo-role-')) {
+          VendorDemoController.instance.lockToAuthenticatedStore(
+            storeId: profile.storeId,
+            isVerified: profile.isActive,
+            applicationStatus: profile.status ?? (profile.isActive ? 'approved' : 'pending'),
+          );
+          destination = profile.isActive
+              ? const VendorDashboardScreen()
+              : const VendorPendingApprovalScreen();
+        } else {
+          destination = VendorDemoController.instance.isCurrentVendorVerified
+              ? const VendorDashboardScreen()
+              : const VendorPendingApprovalScreen();
+        }
         break;
       case UserRole.rider:
-        destination = RiderDemoController.instance.isCurrentRiderVerified
-            ? const RiderHomeScreen()
-            : const RiderPendingApprovalScreen();
+        final profile = AuthService.instance.currentProfile;
+        if (profile != null && !profile.id.startsWith('demo-role-')) {
+          RiderDemoController.instance.syncFromUserProfile(profile);
+          destination = profile.isActive
+              ? const RiderHomeScreen()
+              : const RiderPendingApprovalScreen();
+        } else {
+          destination = RiderDemoController.instance.isCurrentRiderVerified
+              ? const RiderHomeScreen()
+              : const RiderPendingApprovalScreen();
+        }
         break;
       case UserRole.admin:
       case UserRole.superAdmin:
-        destination = const RoleSelectorScreen();
+        destination = kReleaseMode ? const PhoneLoginScreen() : const RoleSelectorScreen();
         break;
     }
 

@@ -772,7 +772,7 @@ function sendSmtpEmail(string $toEmail, string $subject, string $plainBody): arr
         // RFC 5321 dot-stuffing
         $stuffedBody = preg_replace('/^\./m', '..', $normalizedBody);
 
-        $rawMessage = "From: Batkhela Marketplace <{$cleanFrom}>\r\n"
+        $rawMessage = "From: Parsalpanda <{$cleanFrom}>\r\n"
             . "To: <{$cleanTo}>\r\n"
             . "Subject: {$encodedSubject}\r\n"
             . "Date: {$dateHeader}\r\n"
@@ -1132,13 +1132,13 @@ try {
         ];
 
         if ($channel === 'email') {
-            $subject = 'Batkhela Marketplace - Verification Code';
+            $subject = 'Parsalpanda - Verification Code';
             $mailBody = "Assalam-o-Alaikum,\n\n"
-                . "Your Batkhela Marketplace 6-digit verification code is: {$otp}\n"
+                . "Your Parsalpanda 6-digit verification code is: {$otp}\n"
                 . "This code will expire in 10 minutes.\n\n"
                 . "Phone: {$phone}\n"
                 . "If you did not request this code, please ignore this email.\n\n"
-                . "— Batkhela Marketplace";
+                . "— Parsalpanda";
 
             $smtpHostConfigured = trim((string)(getEnvValue('BATKHELA_SMTP_HOST', '') ?? ''));
             if (!isDevEnvironment() || $smtpHostConfigured !== '') {

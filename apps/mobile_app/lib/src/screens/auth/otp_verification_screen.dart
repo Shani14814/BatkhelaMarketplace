@@ -15,7 +15,7 @@ class OtpVerificationScreen extends StatefulWidget {
   const OtpVerificationScreen({
     super.key,
     required this.phoneNumber,
-    this.verificationChannel = 'whatsapp',
+    this.verificationChannel = 'email',
     this.email,
   });
 
@@ -123,51 +123,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
   }
 
-  Future<void> _openWhatsApp() async {
-    final lastData = AuthService.instance.lastOtpDataNotifier.value;
-    String waUrl = (lastData?['whatsapp_verify_url'] ?? lastData?['whatsapp_url'])?.toString() ?? '';
-    if (waUrl.isEmpty) {
-      if (widget.verificationChannel == 'email') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Verification code has been sent to ${widget.email ?? 'your email'}. Please check your inbox.',
-            ),
-          ),
-        );
-        return;
-      }
-      if (kReleaseMode) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Barah-e-karam apne mobile par aaya hua 6-digit verification code darj karein.'),
-          ),
-        );
-        return;
-      }
-      final digits = widget.phoneNumber.replaceAll(RegExp(r'\D'), '');
-      final otp = (lastData?['dev_otp_code'] ?? lastData?['otp_code'])?.toString() ?? '';
-      if (otp.isEmpty) return;
-      waUrl = 'https://api.whatsapp.com/send?phone=$digits&text=${Uri.encodeComponent('Batkhela Marketplace OTP code: $otp')}';
-    }
+  static const String _supportWhatsAppUrl = 'https://wa.me/923462417935';
 
-    final uri = Uri.tryParse(waUrl);
-    if (uri != null) {
-      try {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('WhatsApp launch error: $e')),
-          );
-        }
+  Future<void> _openWhatsAppSupport() async {
+    final uri = Uri.parse(_supportWhatsAppUrl);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp Support. Please contact +92 346 2417935.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp Support. Please contact +92 346 2417935.')),
+        );
       }
     }
   }
 
   Future<void> _handleResend() async {
     if (_resendCountdown > 0) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     final ok = await AuthService.instance.sendPhoneOtp(
       widget.phoneNumber,
       channel: widget.verificationChannel,
@@ -177,12 +158,19 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     setState(() => _isLoading = false);
     if (ok) {
       _startCountdown();
+      final targetLabel = (widget.email != null && widget.email!.trim().isNotEmpty)
+          ? widget.email!.trim()
+          : 'your email';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Naya verification code WhatsApp aur SMS par bhej diya gaya hai.'),
+        SnackBar(
+          content: Text('A new 6-digit verification code has been sent to $targetLabel.'),
           backgroundColor: AppColors.primary,
         ),
       );
+    } else {
+      setState(() {
+        _errorMessage = AuthService.instance.errorNotifier.value ?? 'Failed to resend verification code';
+      });
     }
   }
 
@@ -254,7 +242,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      '6-digit code has been dispatched to\n${widget.phoneNumber}',
+                      (widget.email != null && widget.email!.trim().isNotEmpty)
+                          ? '6-digit verification code has been sent to\n${widget.email!.trim()}'
+                          : '6-digit code has been dispatched for\n${widget.phoneNumber}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
                     ),
@@ -347,44 +337,49 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                       const SizedBox(height: AppSpacing.md),
                     ],
 
-                    // WhatsApp Direct Verification Action
-                    InkWell(
-                      onTap: _openWhatsApp,
-                      borderRadius: AppRadius.roundedLg,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF25D366).withValues(alpha: 0.15),
-                          borderRadius: AppRadius.roundedLg,
-                          border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.5)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF25D366),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.chat, color: Colors.white, size: 16),
+                    // Email Dispatch Info Banner
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B).withValues(alpha: 0.85),
+                        borderRadius: AppRadius.roundedLg,
+                        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.25),
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(width: 10),
-                            Text(
-                              widget.verificationChannel == 'email'
-                                  ? LocaleController.instance.tr(
-                                      'otp_email_sent',
-                                      {'email': widget.email ?? ''},
-                                    )
-                                  : LocaleController.instance.tr('otp_open_whatsapp'),
-                              style: const TextStyle(
-                                color: Color(0xFF25D366),
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            child: const Icon(Icons.mark_email_read_outlined, color: AppColors.primaryLight, size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  LocaleController.instance.tr(
+                                    'otp_email_sent',
+                                    {'email': widget.email ?? widget.phoneNumber},
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Check your inbox (and Spam/Junk folder) for the 6-digit code.',
+                                  style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
 
@@ -491,15 +486,23 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
                     // Resend Countdown
                     TextButton(
-                      onPressed: _resendCountdown > 0 ? null : _handleResend,
+                      onPressed: (_resendCountdown > 0 || _isLoading) ? null : _handleResend,
                       child: Text(
                         _resendCountdown > 0
-                            ? 'Resend Code via SMS in ${_resendCountdown}s'
-                            : 'Didn\'t receive code? Resend via SMS / WhatsApp',
+                            ? 'Resend Email Code in ${_resendCountdown}s'
+                            : 'Didn\'t receive the email? Resend Code',
                         style: TextStyle(
                           color: _resendCountdown > 0 ? Colors.white38 : Colors.white70,
                           fontSize: 13,
                         ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _openWhatsAppSupport,
+                      icon: const Icon(Icons.chat_outlined, color: Color(0xFF25D366), size: 15),
+                      label: const Text(
+                        'Need help? Contact WhatsApp Support',
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xl),

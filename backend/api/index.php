@@ -636,6 +636,168 @@ function getPlatformPromotions(PDO $pdo): array {
     return $list;
 }
 
+function readSmtpResponse($socket): array {
+    $response = '';
+    while (!feof($socket)) {
+        $line = fgets($socket, 1024);
+        if ($line === false) {
+            break;
+        }
+        $response .= $line;
+        if (strlen($line) >= 4 && $line[3] === ' ') {
+            break;
+        }
+    }
+    $code = (strlen($response) >= 3 && ctype_digit(substr($response, 0, 3)))
+        ? (int)substr($response, 0, 3)
+        : 0;
+    return [$code, trim($response)];
+}
+
+function sendSmtpCommand($socket, string $command, array $expectedCodes, string $stepLabel): array {
+    if (fwrite($socket, $command . "\r\n") === false) {
+        return [false, "SMTP write failed at {$stepLabel}"];
+    }
+    list($code, $resp) = readSmtpResponse($socket);
+    if (!in_array($code, $expectedCodes, true)) {
+        $safeResp = preg_replace('/[\r\n]+/', ' ', substr($resp, 0, 200));
+        return [false, "SMTP {$stepLabel} rejected (HTTP/code {$code}): {$safeResp}"];
+    }
+    return [true, $resp];
+}
+
+function sendSmtpEmail(string $toEmail, string $subject, string $plainBody): array {
+    $smtpHost = trim((string)(getEnvValue('BATKHELA_SMTP_HOST', '') ?? ''));
+    $smtpPort = (int)(getEnvValue('BATKHELA_SMTP_PORT', '465') ?? '465');
+    $smtpUser = trim((string)(getEnvValue('BATKHELA_SMTP_USER', '') ?? ''));
+    $smtpPass = (string)(getEnvValue('BATKHELA_SMTP_PASS', '') ?? '');
+    $smtpFrom = trim((string)(getEnvValue('BATKHELA_SMTP_FROM', $smtpUser) ?? $smtpUser));
+
+    if ($smtpHost === '' || $smtpPort <= 0 || $smtpUser === '' || $smtpPass === '' || $smtpFrom === '') {
+        return [false, 'SMTP configuration is incomplete on server'];
+    }
+
+    // Prevent header injection
+    $cleanTo = str_replace(["\r", "\n"], '', trim($toEmail));
+    $cleanFrom = str_replace(["\r", "\n"], '', $smtpFrom);
+    $cleanSubject = str_replace(["\r", "\n"], '', trim($subject));
+
+    $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'batkhela.zeelman.online'));
+    $ehloHost = preg_replace('/[^a-zA-Z0-9.\-]/', '', explode(':', $rawHost)[0]);
+    if ($ehloHost === '') {
+        $ehloHost = 'batkhela.zeelman.online';
+    }
+
+    $context = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+            'peer_name' => $smtpHost,
+        ],
+    ]);
+
+    $transport = ($smtpPort === 465) ? "ssl://{$smtpHost}:{$smtpPort}" : "tcp://{$smtpHost}:{$smtpPort}";
+    $errno = 0;
+    $errstr = '';
+    $socket = @stream_socket_client($transport, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $context);
+    if (!is_resource($socket)) {
+        return [false, "SMTP connect failed ({$errno}): {$errstr}"];
+    }
+
+    stream_set_timeout($socket, 15);
+
+    try {
+        list($greetCode, $greetResp) = readSmtpResponse($socket);
+        if ($greetCode !== 220) {
+            return [false, "SMTP greeting failed (code {$greetCode}): " . substr($greetResp, 0, 180)];
+        }
+
+        list($ok, $err) = sendSmtpCommand($socket, "EHLO {$ehloHost}", [250], 'EHLO');
+        if (!$ok) {
+            return [false, $err];
+        }
+
+        if ($smtpPort === 587) {
+            list($ok, $err) = sendSmtpCommand($socket, 'STARTTLS', [220], 'STARTTLS');
+            if (!$ok) {
+                return [false, $err];
+            }
+            $cryptoOk = @stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+            if ($cryptoOk !== true) {
+                return [false, 'SMTP STARTTLS handshake failed'];
+            }
+            list($ok, $err) = sendSmtpCommand($socket, "EHLO {$ehloHost}", [250], 'EHLO-TLS');
+            if (!$ok) {
+                return [false, $err];
+            }
+        }
+
+        list($ok, $err) = sendSmtpCommand($socket, 'AUTH LOGIN', [334], 'AUTH LOGIN');
+        if (!$ok) {
+            return [false, $err];
+        }
+        list($ok, $err) = sendSmtpCommand($socket, base64_encode($smtpUser), [334], 'AUTH USER');
+        if (!$ok) {
+            return [false, $err];
+        }
+        // Never include password in any error message
+        if (fwrite($socket, base64_encode($smtpPass) . "\r\n") === false) {
+            return [false, 'SMTP write failed during AUTH PASS'];
+        }
+        list($authCode, $authResp) = readSmtpResponse($socket);
+        if ($authCode !== 235) {
+            $safeAuth = preg_replace('/[\r\n]+/', ' ', substr($authResp, 0, 160));
+            return [false, "SMTP authentication failed (code {$authCode}): {$safeAuth}"];
+        }
+
+        list($ok, $err) = sendSmtpCommand($socket, "MAIL FROM:<{$cleanFrom}>", [250], 'MAIL FROM');
+        if (!$ok) {
+            return [false, $err];
+        }
+        list($ok, $err) = sendSmtpCommand($socket, "RCPT TO:<{$cleanTo}>", [250, 251], 'RCPT TO');
+        if (!$ok) {
+            return [false, $err];
+        }
+        list($ok, $err) = sendSmtpCommand($socket, 'DATA', [354], 'DATA');
+        if (!$ok) {
+            return [false, $err];
+        }
+
+        $encodedSubject = '=?UTF-8?B?' . base64_encode($cleanSubject) . '?=';
+        $messageId = '<' . bin2hex(random_bytes(12)) . '@' . $ehloHost . '>';
+        $dateHeader = gmdate('D, d M Y H:i:s +0000');
+        $normalizedBody = str_replace(["\r\n", "\r"], "\n", $plainBody);
+        $normalizedBody = str_replace("\n", "\r\n", $normalizedBody);
+        // RFC 5321 dot-stuffing
+        $stuffedBody = preg_replace('/^\./m', '..', $normalizedBody);
+
+        $rawMessage = "From: Batkhela Marketplace <{$cleanFrom}>\r\n"
+            . "To: <{$cleanTo}>\r\n"
+            . "Subject: {$encodedSubject}\r\n"
+            . "Date: {$dateHeader}\r\n"
+            . "Message-ID: {$messageId}\r\n"
+            . "MIME-Version: 1.0\r\n"
+            . "Content-Type: text/plain; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: 8bit\r\n"
+            . "\r\n"
+            . $stuffedBody
+            . "\r\n.";
+
+        list($ok, $err) = sendSmtpCommand($socket, $rawMessage, [250], 'DATA-END');
+        if (!$ok) {
+            return [false, $err];
+        }
+
+        @fwrite($socket, "QUIT\r\n");
+        return [true, 'OK'];
+    } finally {
+        if (is_resource($socket)) {
+            @fclose($socket);
+        }
+    }
+}
+
 function buildPublicUploadUrl(string $folder, string $fileName): string {
     $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'batkhela.zeelman.online'));
     if ($host === '' || strpos($host, '..') !== false) {
@@ -970,11 +1132,31 @@ try {
         ];
 
         if ($channel === 'email') {
-            $smtpFrom = trim((string)(getEnvValue('BATKHELA_SMTP_FROM', 'no-reply@batkhela.zeelman.online') ?? 'no-reply@batkhela.zeelman.online'));
             $subject = 'Batkhela Marketplace - Verification Code';
-            $mailBody = "Assalam-o-Alaikum,\n\nYour Batkhela Marketplace 6-digit verification code is: {$otp}\nThis code will expire in 10 minutes.\n\nPhone: {$phone}\nDo not share this code with anyone.";
-            $headers = "From: Batkhela Marketplace <{$smtpFrom}>\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Mailer: PHP/" . phpversion();
-            @mail($email, $subject, $mailBody, $headers);
+            $mailBody = "Assalam-o-Alaikum,\n\n"
+                . "Your Batkhela Marketplace 6-digit verification code is: {$otp}\n"
+                . "This code will expire in 10 minutes.\n\n"
+                . "Phone: {$phone}\n"
+                . "If you did not request this code, please ignore this email.\n\n"
+                . "— Batkhela Marketplace";
+
+            $smtpHostConfigured = trim((string)(getEnvValue('BATKHELA_SMTP_HOST', '') ?? ''));
+            if (!isDevEnvironment() || $smtpHostConfigured !== '') {
+                list($mailSent, $smtpErr) = sendSmtpEmail($email, $subject, $mailBody);
+                if (!$mailSent) {
+                    // Remove undelivered OTP row so stale unverified codes do not linger
+                    try {
+                        $stmtRollback = $pdo->prepare("DELETE FROM btk_otps WHERE phone = :phone AND otp_code = :otp_hash AND is_verified = 0");
+                        $stmtRollback->execute([':phone' => $phone, ':otp_hash' => $otpHash]);
+                    } catch (Throwable $_) {}
+                    error_log('Batkhela SMTP OTP delivery failed: ' . $smtpErr);
+                    sendJsonError(
+                        502,
+                        'Unable to send verification email right now. Please try again.',
+                        'SMTP_DELIVERY_FAILED'
+                    );
+                }
+            }
         } else {
             $supportWa = preg_replace('/[^0-9]/', '', (string)(getEnvValue('BATKHELA_SUPPORT_WHATSAPP', '923451234567') ?? '923451234567'));
             if ($supportWa === '') {

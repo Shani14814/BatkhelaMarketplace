@@ -46,41 +46,24 @@ void main() {
 
       expect(find.byType(PhoneLoginScreen), findsOneWidget);
       expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
-      expect(find.text('Send Verification Code'), findsOneWidget);
+      expect(find.text('Send Email Verification Code'), findsOneWidget);
     });
 
-    testWidgets('PhoneLoginScreen navigates to OtpVerificationScreen on valid phone submission', (tester) async {
+    testWidgets('PhoneLoginScreen validates required email and navigates to OtpVerificationScreen', (tester) async {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
       await tester.enterText(find.byType(TextField).first, '3451234567');
-      await tester.tap(find.text('Send Verification Code'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(OtpVerificationScreen), findsOneWidget);
-      expect(find.text('Verification Code'), findsOneWidget);
-      expect(find.text('Open WhatsApp to Verify'), findsOneWidget);
-    });
-
-    testWidgets('PhoneLoginScreen supports Email OTP channel validation and dispatch', (tester) async {
-      await AuthService.instance.signOut();
-      await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
-
-      await tester.enterText(find.byType(TextField).first, '3451234567');
-      await tester.tap(find.text('Email OTP'));
-      await tester.pump();
-
-      // Missing email shows validation error
       await tester.tap(find.text('Send Email Verification Code'));
       await tester.pump();
-      expect(find.text('Please enter a valid email address for Email OTP'), findsOneWidget);
+      expect(find.text('Please enter a valid email address to receive your verification code'), findsOneWidget);
 
-      // Valid email navigates to OTP screen in Email mode
       await tester.enterText(find.byType(TextField).last, 'customer@batkhela.pk');
       await tester.tap(find.text('Send Email Verification Code'));
       await tester.pumpAndSettle();
 
       expect(find.byType(OtpVerificationScreen), findsOneWidget);
+      expect(find.text('Verification Code'), findsOneWidget);
       expect(find.text('Email OTP Sent (customer@batkhela.pk)'), findsOneWidget);
     });
 
@@ -100,12 +83,11 @@ void main() {
         ),
       );
 
-      expect(find.text('WhatsApp Verify'), findsOneWidget);
+      expect(find.text('Send Email Verification Code'), findsOneWidget);
       await LocaleController.instance.setLocale(const Locale('ur', 'PK'), persist: false);
       await tester.pump();
 
-      expect(find.text('واٹس ایپ تصدیق'), findsOneWidget);
-      expect(find.text('ای میل او ٹی پی'), findsOneWidget);
+      expect(find.text('ای میل تصدیقی کوڈ بھیجیں'), findsOneWidget);
     });
 
     testWidgets('OtpVerificationScreen logs in and navigates new customer to CustomerProfileSetupScreen', (tester) async {

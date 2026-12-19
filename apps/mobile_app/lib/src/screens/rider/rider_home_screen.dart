@@ -18,7 +18,10 @@ class RiderHomeScreen extends StatefulWidget {
 class _RiderHomeScreenState extends State<RiderHomeScreen> {
   int _currentIndex = 0;
   StreamSubscription<LocationCoordinates>? _locationSub;
+  Timer? _gpsBroadcastTimer;
   LocationCoordinates? _liveCoords;
+  DateTime? _lastGpsBroadcastAt;
+  bool _isBroadcastingGps = false;
 
   @override
   void initState() {
@@ -50,11 +53,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final ctrl = RiderDemoController.instance;
     final trackingRiderId = riderProfile?.id ?? 'RIDER-DEMO-001';
 
-    if (ctrl.isOnline) {
+    if (ctrl.isOnline || ctrl.activeDelivery != null) {
       tracker.startTracking(trackingRiderId);
-      if (!HostingerApiClient.instance.isTestEnvironment) {
-        unawaited(ctrl.updateRiderGpsAndBroadcast());
-      }
+      _startPeriodicGpsBroadcast();
     }
 
     _locationSub = tracker.coordinatesStream.listen((coords) {
@@ -62,7 +63,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         setState(() {
           _liveCoords = coords;
         });
-        if (!HostingerApiClient.instance.isTestEnvironment) {
+        if (!HostingerApiClient.instance.isTestEnvironment &&
+            (ctrl.isOnline || ctrl.activeDelivery != null)) {
           unawaited(
             ctrl.updateRiderGpsAndBroadcast(
               lat: coords.latitude,
@@ -74,8 +76,51 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     });
   }
 
+  void _startPeriodicGpsBroadcast() {
+    if (HostingerApiClient.instance.isTestEnvironment) return;
+    _gpsBroadcastTimer?.cancel();
+    unawaited(_pushRealDeviceGpsOnce());
+    _gpsBroadcastTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final ctrl = RiderDemoController.instance;
+      if (!mounted || !ctrl.isOnline) {
+        _stopPeriodicGpsBroadcast();
+        return;
+      }
+      unawaited(_pushRealDeviceGpsOnce());
+    });
+  }
+
+  void _stopPeriodicGpsBroadcast() {
+    _gpsBroadcastTimer?.cancel();
+    _gpsBroadcastTimer = null;
+    if (mounted) {
+      setState(() => _isBroadcastingGps = false);
+    }
+  }
+
+  Future<void> _pushRealDeviceGpsOnce() async {
+    if (HostingerApiClient.instance.isTestEnvironment) return;
+    final ctrl = RiderDemoController.instance;
+    if (!ctrl.isOnline) return;
+    try {
+      final gps = await HostingerApiClient.instance.getCurrentDeviceGps();
+      if (gps == null || !mounted) return;
+      setState(() {
+        _liveCoords = gps;
+        _isBroadcastingGps = true;
+        _lastGpsBroadcastAt = DateTime.now();
+      });
+      await ctrl.updateRiderGpsAndBroadcast(
+        lat: gps.latitude,
+        lng: gps.longitude,
+      );
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _gpsBroadcastTimer?.cancel();
+    _gpsBroadcastTimer = null;
     _locationSub?.cancel();
     MarketplaceDataService.instance.riderLocationTracker.stopTracking();
     super.dispose();
@@ -271,11 +316,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 final trackingRiderId = AuthService.instance.currentProfile?.id ?? 'RIDER-DEMO-001';
                 if (val) {
                   tracker.startTracking(trackingRiderId);
-                  if (!HostingerApiClient.instance.isTestEnvironment) {
-                    unawaited(ctrl.updateRiderGpsAndBroadcast());
-                  }
+                  _startPeriodicGpsBroadcast();
                 } else {
                   tracker.stopTracking();
+                  _stopPeriodicGpsBroadcast();
                 }
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -431,16 +475,20 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 }
 
   Widget _buildGpsTelemetryBanner(BuildContext context, RiderDemoController ctrl) {
-    final lat = _liveCoords?.latitude ?? 34.6186;
-    final lng = _liveCoords?.longitude ?? 71.9723;
+    final lat = _liveCoords?.latitude ?? ctrl.liveRiderLat;
+    final lng = _liveCoords?.longitude ?? ctrl.liveRiderLng;
+    final isActive = ctrl.isOnline;
+    final lastStr = _lastGpsBroadcastAt != null
+        ? ' • Synced ${_lastGpsBroadcastAt!.hour.toString().padLeft(2, '0')}:${_lastGpsBroadcastAt!.minute.toString().padLeft(2, '0')}:${_lastGpsBroadcastAt!.second.toString().padLeft(2, '0')}'
+        : '';
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: ctrl.isOnline ? AppColors.softCyan.withAlpha(45) : AppColors.error.withAlpha(15),
+        color: isActive ? AppColors.softCyan.withAlpha(45) : AppColors.error.withAlpha(15),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: ctrl.isOnline ? AppColors.primary.withAlpha(40) : AppColors.error.withAlpha(40),
+          color: isActive ? AppColors.primary.withAlpha(40) : AppColors.error.withAlpha(40),
         ),
       ),
       child: Row(
@@ -448,12 +496,12 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: ctrl.isOnline ? AppColors.primary.withAlpha(20) : AppColors.error.withAlpha(20),
+              color: isActive ? AppColors.primary.withAlpha(20) : AppColors.error.withAlpha(20),
               shape: BoxShape.circle,
             ),
             child: Icon(
-              ctrl.isOnline ? Icons.gps_fixed : Icons.gps_off,
-              color: ctrl.isOnline ? AppColors.primary : AppColors.error,
+              isActive ? Icons.gps_fixed : Icons.gps_off,
+              color: isActive ? AppColors.primary : AppColors.error,
               size: 22,
             ),
           ),
@@ -462,19 +510,42 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  ctrl.isOnline ? 'Broadcasting Location in Batkhela' : 'Telemetry Paused',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: ctrl.isOnline ? AppColors.primary : AppColors.error,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      isActive ? 'Live GPS Active' : 'Telemetry Paused',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                        color: isActive ? AppColors.primary : AppColors.error,
+                      ),
+                    ),
+                    if (isActive)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.success.withAlpha(28),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _isBroadcastingGps ? 'BROADCASTING' : 'GPS READY',
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF15803D),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
-                  ctrl.isOnline
-                      ? 'GPS: ${lat.toStringAsFixed(4)}° N, ${lng.toStringAsFixed(4)}° E • High Accuracy'
-                      : 'Switch online toggle to start receiving delivery dispatches.',
+                  isActive
+                      ? 'GPS: ${lat.toStringAsFixed(5)}° N, ${lng.toStringAsFixed(5)}° E$lastStr'
+                      : 'Switch online toggle to start broadcasting live GPS to customers & vendors.',
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                 ),
               ],

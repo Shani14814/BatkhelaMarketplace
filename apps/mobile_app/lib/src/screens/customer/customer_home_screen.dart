@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../data/customer_demo_data.dart';
-import '../../data/rider_demo_data.dart';
 import '../../services/live_sync_controller.dart';
 import '../../widgets/route_navigation_preview.dart';
 import '../../widgets/notification_inbox_sheet.dart';
@@ -2188,110 +2188,234 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return AnimatedBuilder(
-          animation: LiveSyncController.instance,
-          builder: (context, _) {
-            final liveOrder = CustomerDemoData.demoOrders.firstWhere(
-              (o) => o.id == order.id,
-              orElse: () => order,
-            );
-            DemoStore? storeObj;
-            for (final s in CustomerDemoData.stores) {
-              if (s.id == liveOrder.vendorId) {
-                storeObj = s;
-                break;
-              }
-            }
-            storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
-            final storeName = storeObj?.name ?? 'Parsalpanda Store';
-            final storeAddr = storeObj?.address ?? 'Main Bazaar';
-            final rLat = liveOrder.riderLat ?? RiderDemoController.instance.liveRiderLat;
-            final rLng = liveOrder.riderLng ?? RiderDemoController.instance.liveRiderLng;
-            final isOut = liveOrder.status == OrderStatus.outForDelivery;
-            final isVendorSelf = liveOrder.deliveryAssignmentType == 'vendor_self';
-            final courierName = liveOrder.assignedRiderName ??
-                (isVendorSelf
-                    ? '$storeName (Vendor Self-Delivery)'
-                    : 'Parsalpanda Delivery Partner');
+      builder: (ctx) => _LiveOrderTrackingSheet(initialOrder: order),
+    );
+  }
+}
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.80,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+class _LiveOrderTrackingSheet extends StatefulWidget {
+  final MarketplaceOrder initialOrder;
+
+  const _LiveOrderTrackingSheet({required this.initialOrder});
+
+  @override
+  State<_LiveOrderTrackingSheet> createState() => _LiveOrderTrackingSheetState();
+}
+
+class _LiveOrderTrackingSheetState extends State<_LiveOrderTrackingSheet> {
+  static const Color _kBrandRed = Color(0xFFC8102E);
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!HostingerApiClient.instance.isTestEnvironment) {
+      unawaited(LiveSyncController.instance.syncNow());
+      _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (!mounted) return;
+        unawaited(LiveSyncController.instance.syncNow());
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    super.dispose();
+  }
+
+  String _sanitizeWhatsAppPhone(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('0') && digits.length >= 10) {
+      return '92${digits.substring(1)}';
+    }
+    return digits;
+  }
+
+  Future<void> _callRider(String phone) async {
+    final clean = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    final uri = Uri(scheme: 'tel', path: clean);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Dial $phone on your phone')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Dial $phone on your phone')),
+        );
+      }
+    }
+  }
+
+  Future<void> _whatsAppRider(String phone, MarketplaceOrder order) async {
+    final waNum = _sanitizeWhatsAppPhone(phone);
+    final msg = Uri.encodeComponent(
+      'Assalam-o-Alaikum, regarding Parsalpanda Order #${order.orderNumber ?? order.id}.',
+    );
+    final uri = Uri.parse('https://wa.me/$waNum?text=$msg');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open WhatsApp for $phone')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open WhatsApp for $phone')),
+        );
+      }
+    }
+  }
+
+  String _formatFreshness(DateTime? updatedAt) {
+    if (updatedAt == null) return 'LIVE GPS';
+    final diff = DateTime.now().difference(updatedAt.toLocal());
+    if (diff.inSeconds < 5) return 'LIVE • Just now';
+    if (diff.inSeconds < 60) return 'LIVE • ${diff.inSeconds}s ago';
+    if (diff.inMinutes < 60) return 'LIVE • ${diff.inMinutes}m ago';
+    return 'LIVE • ${diff.inHours}h ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: LiveSyncController.instance,
+      builder: (context, _) {
+        final liveOrder = CustomerDemoData.demoOrders.firstWhere(
+          (o) => o.id == widget.initialOrder.id,
+          orElse: () => widget.initialOrder,
+        );
+        DemoStore? storeObj;
+        for (final s in CustomerDemoData.stores) {
+          if (s.id == liveOrder.vendorId) {
+            storeObj = s;
+            break;
+          }
+        }
+        storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
+
+        final storeName = (liveOrder.storeName != null && liveOrder.storeName!.isNotEmpty)
+            ? liveOrder.storeName!
+            : (storeObj?.name ?? 'Parsalpanda Store');
+        final storeAddr = (liveOrder.storeAddress != null && liveOrder.storeAddress!.isNotEmpty)
+            ? liveOrder.storeAddress!
+            : (storeObj?.address ?? 'Main Bazaar');
+        final storeLat = liveOrder.storeLat ?? storeObj?.lat ?? 34.6175;
+        final storeLng = liveOrder.storeLng ?? storeObj?.lng ?? 71.9712;
+
+        final rLat = liveOrder.riderLat;
+        final rLng = liveOrder.riderLng;
+        final hasLiveRiderGps = rLat != null && rLng != null;
+        final isOut = liveOrder.status == OrderStatus.outForDelivery;
+        final isVendorSelf = liveOrder.deliveryAssignmentType == 'vendor_self';
+        final courierName = liveOrder.assignedRiderName ??
+            (isVendorSelf
+                ? '$storeName (Vendor Self-Delivery)'
+                : 'Awaiting Rider Assignment');
+        final riderPhone = (liveOrder.riderPhone != null && liveOrder.riderPhone!.trim().isNotEmpty)
+            ? liveOrder.riderPhone!.trim()
+            : (isVendorSelf ? storeObj?.phone : null);
+        final hasPhone = riderPhone != null && riderPhone.isNotEmpty;
+
+        return Container(
+          height: MediaQuery.of(context).size.height * 0.84,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                width: 48,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.symmetric(vertical: 12),
-                    width: 48,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Live Order & Delivery GPS Tracking',
-                              style: AppTypography.headline(fontSize: 18, fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              'Order #${liveOrder.orderNumber ?? liveOrder.id} • ${liveOrder.status.displayName}',
-                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(),
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      children: [
-                        RouteNavigationPreview(
-                          originTitle: storeName,
-                          originAddress: storeAddr,
-                          destinationTitle: 'Your Exact Delivery Pin',
-                          destinationAddress: liveOrder.deliveryAddress,
-                          distanceKm: 2.3,
-                          estimatedMinutes: 8,
-                          originLat: storeObj?.lat ?? 34.6175,
-                          originLng: storeObj?.lng ?? 71.9712,
-                          destinationLat: liveOrder.deliveryLat ?? 34.6212,
-                          destinationLng: liveOrder.deliveryLng ?? 71.9765,
-                          riderLat: rLat,
-                          riderLng: rLng,
-                          isGpsActive: true,
-                          isOutForDelivery: isOut,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Container(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: _kBrandRed.withAlpha(15),
-                            borderRadius: AppRadius.roundedLg,
-                            border: Border.all(color: _kBrandRed.withAlpha(45)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Live Order & Delivery GPS Tracking',
+                            style: AppTypography.headline(fontSize: 17, fontWeight: FontWeight.bold),
                           ),
-                          child: Row(
+                          Text(
+                            'Order #${liveOrder.orderNumber ?? liveOrder.id} • ${liveOrder.status.displayName}',
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    RouteNavigationPreview(
+                      originTitle: storeName,
+                      originAddress: storeAddr,
+                      destinationTitle: 'Your Delivery Pin',
+                      destinationAddress: liveOrder.deliveryAddress,
+                      distanceKm: liveOrder.distanceKm ?? 2.3,
+                      estimatedMinutes: 10,
+                      originLat: storeLat,
+                      originLng: storeLng,
+                      destinationLat: liveOrder.deliveryLat ?? 34.6212,
+                      destinationLng: liveOrder.deliveryLng ?? 71.9765,
+                      riderLat: rLat,
+                      riderLng: rLng,
+                      isGpsActive: hasLiveRiderGps,
+                      isOutForDelivery: isOut,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Rider Info + Live Freshness + Call / WhatsApp Contact Actions Card
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: _kBrandRed.withAlpha(12),
+                        borderRadius: AppRadius.roundedLg,
+                        border: Border.all(color: _kBrandRed.withAlpha(45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
-                                isVendorSelf ? Icons.storefront_rounded : Icons.two_wheeler,
-                                color: _kBrandRed,
-                                size: 26,
+                              Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: _kBrandRed.withAlpha(22),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  isVendorSelf ? Icons.storefront_rounded : Icons.two_wheeler_rounded,
+                                  color: _kBrandRed,
+                                  size: 22,
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -2303,14 +2427,43 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                                           ? 'Out for Delivery • $courierName'
                                           : 'Assigned Partner • $courierName',
                                       style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13.5,
                                         color: AppColors.textPrimary,
                                       ),
                                     ),
+                                    if (hasPhone) ...[
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.phone_rounded, size: 13, color: AppColors.primary),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            riderPhone,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                    const SizedBox(height: 4),
                                     Text(
-                                      'Exact Live GPS: ${rLat.toStringAsFixed(5)}° N, ${rLng.toStringAsFixed(5)}° E',
-                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                      hasLiveRiderGps
+                                          ? (liveOrder.riderLocationName != null &&
+                                                  liveOrder.riderLocationName!.isNotEmpty
+                                              ? '${liveOrder.riderLocationName} (${rLat.toStringAsFixed(5)}, ${rLng.toStringAsFixed(5)})'
+                                              : 'Live GPS: ${rLat.toStringAsFixed(5)}° N, ${rLng.toStringAsFixed(5)}° E')
+                                          : "Waiting for rider's live GPS signal...",
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: hasLiveRiderGps
+                                            ? AppColors.textSecondary
+                                            : const Color(0xFFB45309),
+                                        fontWeight: hasLiveRiderGps ? FontWeight.w500 : FontWeight.w600,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -2318,24 +2471,85 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: AppColors.success.withAlpha(30),
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: hasLiveRiderGps
+                                      ? AppColors.success.withAlpha(28)
+                                      : const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: hasLiveRiderGps
+                                        ? AppColors.success.withAlpha(90)
+                                        : const Color(0xFFF59E0B),
+                                  ),
                                 ),
-                                child: const Text(
-                                  'LIVE GPS',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.success),
+                                child: Text(
+                                  hasLiveRiderGps
+                                      ? _formatFreshness(liveOrder.riderUpdatedAt)
+                                      : 'GPS PENDING',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: hasLiveRiderGps
+                                        ? const Color(0xFF15803D)
+                                        : const Color(0xFFB45309),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                          if (hasPhone) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primary,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    onPressed: () => _callRider(riderPhone),
+                                    icon: const Icon(Icons.call_rounded, size: 16),
+                                    label: const Text(
+                                      'Call Rider',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF16A34A),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    onPressed: () => _whatsAppRider(riderPhone, liveOrder),
+                                    icon: const Icon(Icons.chat_rounded, size: 16),
+                                    label: const Text(
+                                      'WhatsApp',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            );
-          },
+            ],
+          ),
         );
       },
     );

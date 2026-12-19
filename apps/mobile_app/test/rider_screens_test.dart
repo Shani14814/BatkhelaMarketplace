@@ -41,7 +41,7 @@ void main() {
 
       // Title & GPS Telemetry
       expect(find.text('Rider Delivery Radar'), findsOneWidget);
-      expect(find.text('Broadcasting Location in Batkhela'), findsOneWidget);
+      expect(find.text('Live GPS Active'), findsOneWidget);
 
       // KPI Metrics
       expect(find.text("Today's Earnings"), findsOneWidget);

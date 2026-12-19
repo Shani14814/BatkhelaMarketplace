@@ -907,6 +907,7 @@ try {
         $stores = [];
         $visibleStoreIds = [];
         $storeNameById = [];
+        $storeMetaById = [];
         $activeStoresCount = 0;
         foreach ($storesRows as $r) {
             $decoded = json_decode($r['data_json'], true);
@@ -943,6 +944,15 @@ try {
             $decoded['delivery_radius_km'] = $effectiveRadius;
             if ($effectiveAddress !== '') {
                 $decoded['address'] = $effectiveAddress;
+            }
+            if ($sid !== '') {
+                $storeMetaById[$sid] = [
+                    'name' => trim((string)($decoded['name'] ?? '')),
+                    'address' => $effectiveAddress,
+                    'lat' => $effectiveLat,
+                    'lng' => $effectiveLng,
+                    'phone' => trim((string)($decoded['phone'] ?? '')),
+                ];
             }
 
             $sStatus = strtolower((string)($decoded['status'] ?? 'approved'));
@@ -1016,16 +1026,32 @@ try {
             $totalOrdersCount = (int)$pdo->query("SELECT COUNT(*) FROM btk_orders")->fetchColumn();
         } elseif ($isActiveSession) {
             $ordersRows = $pdo->query("SELECT data_json FROM btk_orders ORDER BY created_at DESC, id DESC")->fetchAll();
-            $telemetryRows = $pdo->query("SELECT id, rider_lat, rider_lng, rider_heading, updated_at FROM btk_rider_telemetry ORDER BY updated_at DESC")->fetchAll();
+            $telemetryRows = $pdo->query("SELECT id, rider_lat, rider_lng, rider_heading, location_name, updated_at FROM btk_rider_telemetry ORDER BY updated_at DESC")->fetchAll();
 
             $telemetryById = [];
             foreach ($telemetryRows as $tRow) {
+                $tLat = parseValidCoord($tRow['rider_lat'] ?? null, -90.0, 90.0);
+                $tLng = parseValidCoord($tRow['rider_lng'] ?? null, -180.0, 180.0);
+                if ($tLat === null || $tLng === null) {
+                    continue;
+                }
                 $telemetryById[(string)$tRow['id']] = [
                     'id' => (string)$tRow['id'],
-                    'rider_lat' => (float)$tRow['rider_lat'],
-                    'rider_lng' => (float)$tRow['rider_lng'],
-                    'rider_heading' => (float)$tRow['rider_heading'],
-                    'updated_at' => $tRow['updated_at'],
+                    'rider_lat' => $tLat,
+                    'rider_lng' => $tLng,
+                    'rider_heading' => (float)($tRow['rider_heading'] ?? 0.0),
+                    'location_name' => trim((string)($tRow['location_name'] ?? '')),
+                    'updated_at' => (string)($tRow['updated_at'] ?? ''),
+                ];
+            }
+
+            // Lookup non-sensitive contact details (name & phone) for assigned riders/vendors
+            $userContactById = [];
+            $contactRows = $pdo->query("SELECT id, full_name, phone FROM btk_users WHERE role IN ('rider', 'vendor')")->fetchAll();
+            foreach ($contactRows as $cRow) {
+                $userContactById[(string)$cRow['id']] = [
+                    'name' => trim((string)($cRow['full_name'] ?? '')),
+                    'phone' => trim((string)($cRow['phone'] ?? '')),
                 ];
             }
 
@@ -1076,28 +1102,78 @@ try {
                     continue;
                 }
 
-                // Attach telemetry specifically keyed by this order or its assigned rider (never global rider_main)
-                if ($ordStatus === 'out_for_delivery') {
+                // Hydrate store metadata (name, address, lat, lng) from btk_stores
+                $sMeta = $storeMetaById[$ordVendorId] ?? null;
+                if ($sMeta !== null) {
+                    if ($sMeta['name'] !== '') {
+                        $decoded['store_name'] = $sMeta['name'];
+                    }
+                    if ($sMeta['address'] !== '') {
+                        $decoded['store_address'] = $sMeta['address'];
+                    }
+                    if ($sMeta['lat'] !== null && $sMeta['lng'] !== null) {
+                        $decoded['store_lat'] = $sMeta['lat'];
+                        $decoded['store_lng'] = $sMeta['lng'];
+                    }
+                }
+
+                // Mirror customer_lat/customer_lng alongside delivery_lat/delivery_lng
+                $dLat = parseValidCoord($decoded['delivery_lat'] ?? $decoded['customer_lat'] ?? null, -90.0, 90.0);
+                $dLng = parseValidCoord($decoded['delivery_lng'] ?? $decoded['customer_lng'] ?? null, -180.0, 180.0);
+                $decoded['delivery_lat'] = $dLat;
+                $decoded['delivery_lng'] = $dLng;
+                $decoded['customer_lat'] = $dLat;
+                $decoded['customer_lng'] = $dLng;
+
+                // Hydrate assigned rider contact (name, phone) & REAL live telemetry (never fake static coordinates)
+                $assignType = strtolower(trim((string)($decoded['delivery_assignment_type'] ?? '')));
+                if ($ordRiderId !== '' && $ordRiderId !== 'broadcast') {
+                    $rContact = $userContactById[$ordRiderId] ?? null;
+                    if ($rContact !== null) {
+                        if ($ordRiderName === '' && $rContact['name'] !== '') {
+                            $decoded['assigned_rider_name'] = $rContact['name'];
+                            $decoded['rider_name'] = $rContact['name'];
+                        }
+                        if ($rContact['phone'] !== '') {
+                            $decoded['rider_phone'] = $rContact['phone'];
+                        }
+                    } elseif ($assignType === 'vendor_self' && $sMeta !== null && $sMeta['phone'] !== '') {
+                        $decoded['rider_phone'] = $sMeta['phone'];
+                    }
+
                     $orderTelemetryKey = 'order:' . $ordId;
-                    if (isset($telemetryById[$orderTelemetryKey])) {
-                        $decoded['rider_lat'] = $telemetryById[$orderTelemetryKey]['rider_lat'];
-                        $decoded['rider_lng'] = $telemetryById[$orderTelemetryKey]['rider_lng'];
-                        $decoded['rider_heading'] = $telemetryById[$orderTelemetryKey]['rider_heading'];
-                    } elseif ($ordRiderId !== '' && isset($telemetryById[$ordRiderId])) {
-                        $decoded['rider_lat'] = $telemetryById[$ordRiderId]['rider_lat'];
-                        $decoded['rider_lng'] = $telemetryById[$ordRiderId]['rider_lng'];
-                        $decoded['rider_heading'] = $telemetryById[$ordRiderId]['rider_heading'];
+                    $liveTel = $telemetryById[$orderTelemetryKey] ?? ($telemetryById[$ordRiderId] ?? null);
+                    if ($liveTel !== null) {
+                        $decoded['rider_lat'] = $liveTel['rider_lat'];
+                        $decoded['rider_lng'] = $liveTel['rider_lng'];
+                        $decoded['rider_heading'] = $liveTel['rider_heading'];
+                        $decoded['rider_location_name'] = $liveTel['location_name'] !== '' ? $liveTel['location_name'] : null;
+                        $decoded['rider_updated_at'] = $liveTel['updated_at'] !== '' ? $liveTel['updated_at'] : null;
+
+                        if ($riderTelemetry === null && in_array($ordStatus, ['ready_for_pickup', 'out_for_delivery'], true)) {
+                            $riderTelemetry = [
+                                'id' => $ordRiderId,
+                                'order_id' => $ordId,
+                                'rider_lat' => $liveTel['rider_lat'],
+                                'rider_lng' => $liveTel['rider_lng'],
+                                'rider_heading' => $liveTel['rider_heading'],
+                                'location_name' => $liveTel['location_name'],
+                                'updated_at' => $liveTel['updated_at'],
+                            ];
+                        }
+                    } else {
+                        // Rider has not sent live telemetry yet — return null explicitly (no fake fallback coords)
+                        $decoded['rider_lat'] = null;
+                        $decoded['rider_lng'] = null;
+                        $decoded['rider_heading'] = null;
+                        $decoded['rider_location_name'] = null;
+                        $decoded['rider_updated_at'] = null;
                     }
-                    if ($riderTelemetry === null && isset($decoded['rider_lat'], $decoded['rider_lng'])) {
-                        $riderTelemetry = [
-                            'id' => $ordRiderId !== '' ? $ordRiderId : $orderTelemetryKey,
-                            'order_id' => $ordId,
-                            'rider_lat' => (float)$decoded['rider_lat'],
-                            'rider_lng' => (float)$decoded['rider_lng'],
-                            'rider_heading' => (float)($decoded['rider_heading'] ?? 0.0),
-                            'updated_at' => $decoded['updated_at'] ?? gmdate('c'),
-                        ];
-                    }
+                } else {
+                    $decoded['rider_lat'] = null;
+                    $decoded['rider_lng'] = null;
+                    $decoded['rider_location_name'] = null;
+                    $decoded['rider_updated_at'] = null;
                 }
 
                 if (isset($decoded['customer_phone']) && $callerRole !== 'customer') {
@@ -1722,7 +1798,7 @@ try {
                 if ($uName !== '') {
                     $data['username'] = $uName;
                 }
-                $data['full_name'] = (string)($row['full_name'] ?: ($data['full_name'] ?? 'Batkhela Customer'));
+                $data['full_name'] = (string)($row['full_name'] ?: ($data['full_name'] ?? 'Parsalpanda Customer'));
                 $data['role'] = 'customer';
                 $data['status'] = $userStatus !== '' ? $userStatus : 'active';
                 $data['is_active'] = in_array($data['status'], ['active', 'approved'], true);
@@ -3810,11 +3886,15 @@ try {
         $callerStoreId = trim((string)($claims['store_id'] ?? ''));
         $isAdmin = in_array($callerRole, ['super_admin', 'admin'], true);
 
-        $lat = isset($body['rider_lat']) ? (float)$body['rider_lat'] : 34.6194;
-        $lng = isset($body['rider_lng']) ? (float)$body['rider_lng'] : 71.9735;
-        $hdg = isset($body['rider_heading']) ? (float)$body['rider_heading'] : 0.0;
+        $lat = parseValidCoord($body['rider_lat'] ?? $body['lat'] ?? null, -90.0, 90.0);
+        $lng = parseValidCoord($body['rider_lng'] ?? $body['lng'] ?? null, -180.0, 180.0);
+        if ($lat === null || $lng === null) {
+            sendJsonError(400, 'Valid GPS latitude and longitude are required', 'INVALID_COORDINATES');
+        }
+        $hdg = isset($body['rider_heading']) && is_numeric($body['rider_heading']) ? (float)$body['rider_heading'] : 0.0;
         $locName = trim((string)($body['location_name'] ?? $body['area'] ?? ''));
         $orderId = trim((string)($body['order_id'] ?? ''));
+        $nowIso = gmdate('c');
 
         $riderTelemetryId = ($callerRole === 'vendor')
             ? ($callerStoreId !== '' ? $callerStoreId : $callerId)
@@ -3842,13 +3922,14 @@ try {
         }
 
         $stmtR = $pdo->prepare("
-            INSERT INTO btk_rider_telemetry (id, rider_lat, rider_lng, rider_heading, location_name)
-            VALUES (:id, :lat, :lng, :hdg, :loc)
+            INSERT INTO btk_rider_telemetry (id, rider_lat, rider_lng, rider_heading, location_name, updated_at)
+            VALUES (:id, :lat, :lng, :hdg, :loc, NOW())
             ON DUPLICATE KEY UPDATE
                 rider_lat = VALUES(rider_lat),
                 rider_lng = VALUES(rider_lng),
                 rider_heading = VALUES(rider_heading),
-                location_name = COALESCE(NULLIF(VALUES(location_name), ''), location_name)
+                location_name = COALESCE(NULLIF(VALUES(location_name), ''), location_name),
+                updated_at = NOW()
         ");
         $stmtR->execute([
             ':id' => $riderTelemetryId,
@@ -3857,6 +3938,12 @@ try {
             ':hdg' => $hdg,
             ':loc' => $locName !== '' ? substr($locName, 0, 255) : null,
         ]);
+
+        // Mark broadcasting rider online atomically
+        if ($callerRole === 'rider' && $callerId !== '') {
+            $pdo->prepare("UPDATE btk_users SET is_online = 1 WHERE id = :id")
+                ->execute([':id' => $callerId]);
+        }
 
         if ($orderId !== '') {
             $stmtR->execute([
@@ -3875,6 +3962,10 @@ try {
                     $od['rider_lat'] = $lat;
                     $od['rider_lng'] = $lng;
                     $od['rider_heading'] = $hdg;
+                    if ($locName !== '') {
+                        $od['rider_location_name'] = substr($locName, 0, 255);
+                    }
+                    $od['rider_updated_at'] = $nowIso;
                     $stmtSaveOrd = $pdo->prepare("UPDATE btk_orders SET data_json = :data_json WHERE id = :id");
                     $stmtSaveOrd->execute([
                         ':data_json' => json_encode($od, JSON_UNESCAPED_UNICODE),
@@ -3883,15 +3974,15 @@ try {
                 }
             }
         } else {
-            // Update only active out_for_delivery orders owned by THIS rider/self-delivering vendor
-            $rows = $pdo->query("SELECT id, vendor_id, data_json FROM btk_orders WHERE status = 'out_for_delivery'")->fetchAll();
+            // Update active assigned orders (ready_for_pickup & out_for_delivery) owned by THIS rider/self-delivering vendor
+            $rows = $pdo->query("SELECT id, vendor_id, data_json FROM btk_orders WHERE status IN ('ready_for_pickup', 'out_for_delivery')")->fetchAll();
             $stmtSaveOrd = $pdo->prepare("UPDATE btk_orders SET data_json = :data_json WHERE id = :id");
             foreach ($rows as $r) {
                 $od = json_decode($r['data_json'], true);
                 if (!is_array($od)) {
                     continue;
                 }
-                $assignedId = (string)($od['assigned_rider_id'] ?? '');
+                $assignedId = (string)($od['assigned_rider_id'] ?? $od['rider_id'] ?? '');
                 $matchesCaller = $isAdmin
                     || ($callerRole === 'rider' && $assignedId === $callerId)
                     || ($callerRole === 'vendor' && (string)$r['vendor_id'] === $callerStoreId && (string)($od['delivery_assignment_type'] ?? '') === 'vendor_self');
@@ -3899,6 +3990,10 @@ try {
                     $od['rider_lat'] = $lat;
                     $od['rider_lng'] = $lng;
                     $od['rider_heading'] = $hdg;
+                    if ($locName !== '') {
+                        $od['rider_location_name'] = substr($locName, 0, 255);
+                    }
+                    $od['rider_updated_at'] = $nowIso;
                     $stmtSaveOrd->execute([
                         ':data_json' => json_encode($od, JSON_UNESCAPED_UNICODE),
                         ':id' => $r['id'],
@@ -3913,6 +4008,8 @@ try {
             'order_id' => $orderId,
             'rider_lat' => $lat,
             'rider_lng' => $lng,
+            'location_name' => $locName !== '' ? substr($locName, 0, 255) : null,
+            'updated_at' => $nowIso,
         ]);
         exit;
     }

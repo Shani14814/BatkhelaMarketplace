@@ -66,9 +66,11 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
 
   late double _centerLat;
   late double _centerLng;
-  int _zoom = 15;
+  int _zoom = 14;
   bool _satelliteMode = false;
   bool _isDetectingGps = false;
+  bool _userMovedCamera = false;
+  Size _lastViewportSize = const Size(340, 240);
 
   late double _storeLat;
   late double _storeLng;
@@ -84,7 +86,7 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
   @override
   void initState() {
     super.initState();
-    _syncCoordinatesFromWidget();
+    _syncCoordinatesFromWidget(fitCamera: true);
     _loadRealRoadRoute();
   }
 
@@ -92,6 +94,8 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
   void didUpdateWidget(covariant RouteNavigationPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     final coordsChanged =
+        oldWidget.originLat != widget.originLat ||
+        oldWidget.originLng != widget.originLng ||
         oldWidget.currentCoordinates?.latitude != widget.currentCoordinates?.latitude ||
         oldWidget.currentCoordinates?.longitude != widget.currentCoordinates?.longitude ||
         oldWidget.destinationLat != widget.destinationLat ||
@@ -100,12 +104,24 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
         oldWidget.riderLng != widget.riderLng ||
         oldWidget.isOutForDelivery != widget.isOutForDelivery;
     if (coordsChanged) {
-      _syncCoordinatesFromWidget();
+      _syncCoordinatesFromWidget(fitCamera: !_userMovedCamera);
       _loadRealRoadRoute();
     }
   }
 
-  void _syncCoordinatesFromWidget() {
+  double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLng = (lng2 - lng1) * math.pi / 180.0;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  void _syncCoordinatesFromWidget({bool fitCamera = true}) {
     _storeLat = widget.originLat ?? 34.6175;
     _storeLng = widget.originLng ?? 71.9712;
     _custLat = widget.destinationLat ?? 34.6212;
@@ -117,33 +133,123 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
     if (widget.enablePinPicker) {
       _centerLat = _custLat;
       _centerLng = _custLng;
-    } else if (_riderLat != null && _riderLng != null) {
-      _centerLat = (_riderLat! + _custLat) / 2;
-      _centerLng = (_riderLng! + _custLng) / 2;
-    } else {
-      _centerLat = (_storeLat + _custLat) / 2;
-      _centerLng = (_storeLng + _custLng) / 2;
+      _zoom = 15;
+    } else if (fitCamera) {
+      _fitCameraToAllPins(_lastViewportSize);
     }
 
-    _liveDistanceKm = widget.distanceKm;
-    _liveEtaMinutes = widget.estimatedMinutes;
+    final startLat = _riderLat ?? _storeLat;
+    final startLng = _riderLng ?? _storeLng;
+    final directKm = _haversineKm(startLat, startLng, _custLat, _custLng);
+    _liveDistanceKm = directKm > 0.05 ? directKm : widget.distanceKm;
+    _liveEtaMinutes = math.max(3, (_liveDistanceKm / 0.45).round());
+  }
+
+  void _fitCameraToAllPins(Size viewport) {
+    final pts = <({double lat, double lng})>[
+      (lat: _storeLat, lng: _storeLng),
+      (lat: _custLat, lng: _custLng),
+      if (_riderLat != null && _riderLng != null)
+        (lat: _riderLat!, lng: _riderLng!),
+    ];
+
+    double minLat = pts.first.lat;
+    double maxLat = pts.first.lat;
+    double minLng = pts.first.lng;
+    double maxLng = pts.first.lng;
+    for (final p in pts) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lng < minLng) minLng = p.lng;
+      if (p.lng > maxLng) maxLng = p.lng;
+    }
+
+    _centerLat = (minLat + maxLat) / 2.0;
+    _centerLng = (minLng + maxLng) / 2.0;
+
+    final usableW = math.max(120.0, viewport.width - 110.0);
+    final usableH = math.max(100.0, viewport.height - 115.0);
+
+    int bestZoom = 16;
+    for (int z = 16; z >= 9; z--) {
+      final pMin = _latLngToGlobalPixelAtZoom(maxLat, minLng, z);
+      final pMax = _latLngToGlobalPixelAtZoom(minLat, maxLng, z);
+      final spanX = (pMax.dx - pMin.dx).abs();
+      final spanY = (pMax.dy - pMin.dy).abs();
+      if (spanX <= usableW && spanY <= usableH) {
+        bestZoom = z;
+        break;
+      }
+      bestZoom = z;
+    }
+    _zoom = bestZoom.clamp(9, 16);
   }
 
   Future<void> _loadRealRoadRoute() async {
-    final startLat = (_riderLat != null && widget.isOutForDelivery) ? _riderLat! : _storeLat;
-    final startLng = (_riderLng != null && widget.isOutForDelivery) ? _riderLng! : _storeLng;
+    final hasRider = _riderLat != null && _riderLng != null;
+    if (hasRider) {
+      // Connect Store -> Rider -> Customer with OSRM + straight-line fallback
+      final leg1 = await HostingerApiClient.instance.fetchRoadRoute(
+        startLat: _storeLat,
+        startLng: _storeLng,
+        endLat: _riderLat!,
+        endLng: _riderLng!,
+      );
+      final leg2 = await HostingerApiClient.instance.fetchRoadRoute(
+        startLat: _riderLat!,
+        startLng: _riderLng!,
+        endLat: _custLat,
+        endLng: _custLng,
+      );
+      if (!mounted) return;
+      final now = DateTime.now();
+      final combined = <LocationCoordinates>[
+        if (leg1.polyline.isNotEmpty)
+          ...leg1.polyline
+        else ...[
+          LocationCoordinates(latitude: _storeLat, longitude: _storeLng, timestamp: now),
+          LocationCoordinates(latitude: _riderLat!, longitude: _riderLng!, timestamp: now),
+        ],
+        if (leg2.polyline.isNotEmpty)
+          ...leg2.polyline
+        else ...[
+          LocationCoordinates(latitude: _riderLat!, longitude: _riderLng!, timestamp: now),
+          LocationCoordinates(latitude: _custLat, longitude: _custLng, timestamp: now),
+        ],
+      ];
+      setState(() {
+        _routePolyline = combined;
+        _liveDistanceKm = leg2.distanceKm > 0
+            ? leg2.distanceKm
+            : _haversineKm(_riderLat!, _riderLng!, _custLat, _custLng);
+        _liveEtaMinutes = leg2.durationMinutes > 0
+            ? leg2.durationMinutes
+            : math.max(3, (_liveDistanceKm / 0.45).round());
+      });
+      return;
+    }
 
     final route = await HostingerApiClient.instance.fetchRoadRoute(
-      startLat: startLat,
-      startLng: startLng,
+      startLat: _storeLat,
+      startLng: _storeLng,
       endLat: _custLat,
       endLng: _custLng,
     );
     if (!mounted) return;
+    final now = DateTime.now();
     setState(() {
-      _routePolyline = route.polyline;
-      _liveDistanceKm = route.distanceKm;
-      _liveEtaMinutes = route.durationMinutes;
+      _routePolyline = route.polyline.isNotEmpty
+          ? route.polyline
+          : [
+              LocationCoordinates(latitude: _storeLat, longitude: _storeLng, timestamp: now),
+              LocationCoordinates(latitude: _custLat, longitude: _custLng, timestamp: now),
+            ];
+      _liveDistanceKm = route.distanceKm > 0
+          ? route.distanceKm
+          : _haversineKm(_storeLat, _storeLng, _custLat, _custLng);
+      _liveEtaMinutes = route.durationMinutes > 0
+          ? route.durationMinutes
+          : math.max(5, (_liveDistanceKm / 0.45).round());
     });
   }
 
@@ -197,17 +303,22 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
     final dLat = details.delta.dy * 360.0 * cosLat / scale;
 
     setState(() {
+      _userMovedCamera = true;
       _centerLat = (_centerLat + dLat).clamp(-85.0, 85.0);
       _centerLng = (_centerLng + dLng).clamp(-180.0, 180.0);
     });
   }
 
-  Offset _latLngToGlobalPixel(double lat, double lng) {
-    final n = math.pow(2.0, _zoom) * 256.0;
+  Offset _latLngToGlobalPixelAtZoom(double lat, double lng, int z) {
+    final n = math.pow(2.0, z) * 256.0;
     final x = (lng + 180.0) / 360.0 * n;
-    final latRad = lat * math.pi / 180.0;
+    final latRad = lat.clamp(-85.0, 85.0) * math.pi / 180.0;
     final y = (1.0 - math.log(math.tan(latRad) + 1.0 / math.cos(latRad)) / math.pi) / 2.0 * n;
     return Offset(x, y);
+  }
+
+  Offset _latLngToGlobalPixel(double lat, double lng) {
+    return _latLngToGlobalPixelAtZoom(lat, lng, _zoom);
   }
 
   Offset _latLngToScreenOffset(double lat, double lng, Size size) {
@@ -234,7 +345,10 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
 
   @override
   Widget build(BuildContext context) {
-    final mapHeight = widget.enablePinPicker ? 225.0 : 210.0;
+    final mapHeight = widget.enablePinPicker ? 225.0 : 255.0;
+    final shortStoreLabel = widget.originTitle.length > 14
+        ? '${widget.originTitle.substring(0, 13)}…'
+        : widget.originTitle;
 
     return Container(
       decoration: BoxDecoration(
@@ -259,20 +373,31 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = Size(constraints.maxWidth, constraints.maxHeight);
+                if (!widget.enablePinPicker &&
+                    !_userMovedCamera &&
+                    (_lastViewportSize.width - size.width).abs() > 4) {
+                  _lastViewportSize = size;
+                  _fitCameraToAllPins(size);
+                } else {
+                  _lastViewportSize = size;
+                }
+
                 final storeScreen = _latLngToScreenOffset(_storeLat, _storeLng, size);
                 final custScreen = _latLngToScreenOffset(_custLat, _custLng, size);
-                final riderScreen = (_riderLat != null && _riderLng != null)
+                final hasLiveRider = _riderLat != null && _riderLng != null;
+                final riderScreen = hasLiveRider
                     ? _latLngToScreenOffset(_riderLat!, _riderLng!, size)
-                    : Offset(
-                        (storeScreen.dx + custScreen.dx) / 2,
-                        (storeScreen.dy + custScreen.dy) / 2,
-                      );
+                    : null;
 
                 final routeScreenPoints = _routePolyline.isNotEmpty
                     ? _routePolyline
                         .map((c) => _latLngToScreenOffset(c.latitude, c.longitude, size))
                         .toList()
-                    : [storeScreen, riderScreen, custScreen];
+                    : <Offset>[
+                        storeScreen,
+                        if (riderScreen != null) riderScreen,
+                        custScreen,
+                      ];
 
                 return GestureDetector(
                   onPanUpdate: _handlePanUpdate,
@@ -286,7 +411,7 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                         painter: _BatkhelaMapPainter(),
                       ),
 
-                      // 2. Real Live Slippy Map Tiles (Google Street / Satellite Hybrid)
+                      // 2. Real Live Slippy Map Tiles (OSM Street / Esri Satellite)
                       if (!HostingerApiClient.instance.isTestEnvironment)
                         ..._buildMapTiles(size),
 
@@ -295,25 +420,25 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                         size: size,
                         painter: _LiveRouteOverlayPainter(
                           routePoints: routeScreenPoints,
-                          isOutForDelivery: widget.isOutForDelivery,
+                          isOutForDelivery: widget.isOutForDelivery || hasLiveRider,
                         ),
                       ),
 
                       // 4. Store Pickup Marker
                       Positioned(
-                        left: storeScreen.dx - 18,
-                        top: storeScreen.dy - 36,
+                        left: storeScreen.dx - 38,
+                        top: storeScreen.dy - 44,
                         child: _buildMapPin(
                           icon: Icons.storefront_rounded,
                           color: _textDark,
-                          label: 'Shop',
+                          label: shortStoreLabel,
                         ),
                       ),
 
                       // 5. Customer Drop-off Location Marker
                       Positioned(
-                        left: custScreen.dx - 22,
-                        top: custScreen.dy - 46,
+                        left: custScreen.dx - 34,
+                        top: custScreen.dy - 50,
                         child: _buildMapPin(
                           icon: Icons.location_on_rounded,
                           color: _brandRed,
@@ -322,11 +447,11 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                         ),
                       ),
 
-                      // 6. Live Rider GPS Marker (Shown when Out for Delivery)
-                      if (widget.isOutForDelivery || _riderLat != null)
+                      // 6. Live Rider GPS Bike Marker (ONLY when real rider GPS is available)
+                      if (riderScreen != null)
                         Positioned(
-                          left: riderScreen.dx - 22,
-                          top: riderScreen.dy - 22,
+                          left: riderScreen.dx - 26,
+                          top: riderScreen.dy - 36,
                           child: _buildRiderLiveMarker(),
                         ),
 
@@ -408,19 +533,28 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                               _buildMapControlBtn(
                                 icon: Icons.add_rounded,
                                 tooltip: 'Zoom In',
-                                onTap: () => setState(() => _zoom = (_zoom + 1).clamp(11, 18)),
+                                onTap: () => setState(() {
+                                  _userMovedCamera = true;
+                                  _zoom = (_zoom + 1).clamp(9, 18);
+                                }),
                               ),
                               Container(width: 22, height: 1, color: _softBorder),
                               _buildMapControlBtn(
                                 icon: Icons.remove_rounded,
                                 tooltip: 'Zoom Out',
-                                onTap: () => setState(() => _zoom = (_zoom - 1).clamp(11, 18)),
+                                onTap: () => setState(() {
+                                  _userMovedCamera = true;
+                                  _zoom = (_zoom - 1).clamp(9, 18);
+                                }),
                               ),
                               Container(width: 22, height: 1, color: _softBorder),
                               _buildMapControlBtn(
                                 icon: Icons.center_focus_strong_rounded,
-                                tooltip: 'Recenter',
-                                onTap: () => setState(_syncCoordinatesFromWidget),
+                                tooltip: 'Recenter & Fit All Pins',
+                                onTap: () => setState(() {
+                                  _userMovedCamera = false;
+                                  _syncCoordinatesFromWidget(fitCamera: true);
+                                }),
                               ),
                             ],
                           ),
@@ -452,7 +586,7 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                               Text(
                                 widget.enablePinPicker
                                     ? 'Tap anywhere on map to move pin'
-                                    : (_satelliteMode ? 'Satellite View' : 'Batkhela Live Map'),
+                                    : (_satelliteMode ? 'Satellite View' : 'Parsalpanda Live Map'),
                                 style: const TextStyle(
                                   color: _textDark,
                                   fontSize: 10.5,
@@ -606,7 +740,7 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
     final maxTileIndex = (1 << _zoom) - 1;
 
     final tiles = <Widget>[];
-    final lyrs = _satelliteMode ? 'y' : 'm';
+    final modeKey = _satelliteMode ? 'sat' : 'osm';
 
     for (var tx = minTileX; tx <= maxTileX; tx++) {
       for (var ty = minTileY; ty <= maxTileY; ty++) {
@@ -614,17 +748,20 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
         final wrappedX = ((tx % (maxTileIndex + 1)) + (maxTileIndex + 1)) % (maxTileIndex + 1);
         final tileLeft = tx * 256.0 - topLeftPx.dx;
         final tileTop = ty * 256.0 - topLeftPx.dy;
-        final tileUrl = 'https://mt1.google.com/vt/lyrs=$lyrs&x=$wrappedX&y=$ty&z=$_zoom';
+        final tileUrl = _satelliteMode
+            ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$_zoom/$ty/$wrappedX'
+            : 'https://tile.openstreetmap.org/$_zoom/$wrappedX/$ty.png';
 
         tiles.add(
           Positioned(
-            key: ValueKey('tile_${_zoom}_${wrappedX}_${ty}_$lyrs'),
+            key: ValueKey('tile_${_zoom}_${wrappedX}_${ty}_$modeKey'),
             left: tileLeft,
             top: tileTop,
             width: 256.5,
             height: 256.5,
             child: Image.network(
               tileUrl,
+              headers: const {'User-Agent': 'ParsalpandaApp/1.0'},
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),

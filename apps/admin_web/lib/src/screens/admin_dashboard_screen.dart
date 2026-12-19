@@ -2084,22 +2084,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                           decoration: BoxDecoration(
                             color: r.assignedStoreId == 'ALL'
-                                ? AppColors.indigo.withValues(alpha: 0.10)
-                                : AppColors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'Assigned: ${r.assignedStoreName}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                                ? AppColors.indigo.withValues(alpha: 0.12)
+                                : AppColors.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
                               color: r.assignedStoreId == 'ALL'
-                                  ? AppColors.indigo
-                                  : AppColors.primary,
+                                  ? AppColors.indigo.withValues(alpha: 0.30)
+                                  : AppColors.primary.withValues(alpha: 0.35),
                             ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                r.assignedStoreId == 'ALL'
+                                    ? Icons.public_rounded
+                                    : Icons.storefront_rounded,
+                                size: 12,
+                                color: r.assignedStoreId == 'ALL'
+                                    ? AppColors.indigo
+                                    : AppColors.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                r.assignedStoreId == 'ALL'
+                                    ? 'All Vendors (Platform Pool)'
+                                    : r.assignedStoreName,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: r.assignedStoreId == 'ALL'
+                                      ? AppColors.indigo
+                                      : AppColors.primary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -2141,14 +2163,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: const Text('Approve Rider'),
                 ),
               ] else if (isApproved) ...[
-                OutlinedButton.icon(
+                ElevatedButton.icon(
                   onPressed: () => _showRiderVendorAssignDialog(r, isApproval: false),
                   icon: const Icon(Icons.storefront_outlined, size: 14),
-                  label: const Text('Change Vendor', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.indigo,
-                    side: BorderSide(color: AppColors.indigo.withValues(alpha: 0.45)),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  label: const Text('Change Vendor', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.indigo,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                 ),

@@ -131,6 +131,12 @@ class MarketplaceOrder {
   final double? riderLat;
   final double? riderLng;
   final double? riderHeading;
+  final String? riderLocationName;
+  final DateTime? riderUpdatedAt;
+  final double? storeLat;
+  final double? storeLng;
+  final String? storeName;
+  final String? storeAddress;
   final String? assignedRiderId;
   final String? assignedRiderName;
   final String? riderPhone;
@@ -161,6 +167,12 @@ class MarketplaceOrder {
     this.riderLat,
     this.riderLng,
     this.riderHeading,
+    this.riderLocationName,
+    this.riderUpdatedAt,
+    this.storeLat,
+    this.storeLng,
+    this.storeName,
+    this.storeAddress,
     this.assignedRiderId,
     this.assignedRiderName,
     this.riderPhone,
@@ -184,6 +196,12 @@ class MarketplaceOrder {
     double? riderLat,
     double? riderLng,
     double? riderHeading,
+    String? riderLocationName,
+    DateTime? riderUpdatedAt,
+    double? storeLat,
+    double? storeLng,
+    String? storeName,
+    String? storeAddress,
     String? assignedRiderId,
     String? assignedRiderName,
     String? riderPhone,
@@ -211,6 +229,12 @@ class MarketplaceOrder {
       riderLat: riderLat ?? this.riderLat,
       riderLng: riderLng ?? this.riderLng,
       riderHeading: riderHeading ?? this.riderHeading,
+      riderLocationName: riderLocationName ?? this.riderLocationName,
+      riderUpdatedAt: riderUpdatedAt ?? this.riderUpdatedAt,
+      storeLat: storeLat ?? this.storeLat,
+      storeLng: storeLng ?? this.storeLng,
+      storeName: storeName ?? this.storeName,
+      storeAddress: storeAddress ?? this.storeAddress,
       assignedRiderId: assignedRiderId ?? this.assignedRiderId,
       assignedRiderName: assignedRiderName ?? this.assignedRiderName,
       riderPhone: riderPhone ?? this.riderPhone,
@@ -250,11 +274,19 @@ class MarketplaceOrder {
       paymentProofUrl: json['payment_proof_url']?.toString(),
       distanceKm: (json['distance_km'] as num?)?.toDouble(),
       deliveryAddress: (json['delivery_address'] ?? '').toString(),
-      deliveryLat: (json['delivery_lat'] as num?)?.toDouble(),
-      deliveryLng: (json['delivery_lng'] as num?)?.toDouble(),
+      deliveryLat: (json['delivery_lat'] as num?)?.toDouble() ?? (json['customer_lat'] as num?)?.toDouble(),
+      deliveryLng: (json['delivery_lng'] as num?)?.toDouble() ?? (json['customer_lng'] as num?)?.toDouble(),
       riderLat: (json['rider_lat'] as num?)?.toDouble(),
       riderLng: (json['rider_lng'] as num?)?.toDouble(),
       riderHeading: (json['rider_heading'] as num?)?.toDouble(),
+      riderLocationName: json['rider_location_name']?.toString(),
+      riderUpdatedAt: json['rider_updated_at'] != null
+          ? DateTime.tryParse(json['rider_updated_at'].toString())
+          : null,
+      storeLat: (json['store_lat'] as num?)?.toDouble(),
+      storeLng: (json['store_lng'] as num?)?.toDouble(),
+      storeName: json['store_name']?.toString(),
+      storeAddress: json['store_address']?.toString(),
       assignedRiderId: (rawRiderId != null && rawRiderId.isNotEmpty) ? rawRiderId : null,
       assignedRiderName: (rawRiderName != null && rawRiderName.isNotEmpty) ? rawRiderName : null,
       riderPhone: (rawRiderPhone != null && rawRiderPhone.isNotEmpty) ? rawRiderPhone : null,
@@ -288,6 +320,12 @@ class MarketplaceOrder {
       'rider_lat': riderLat,
       'rider_lng': riderLng,
       'rider_heading': riderHeading,
+      if (riderLocationName != null) 'rider_location_name': riderLocationName,
+      if (riderUpdatedAt != null) 'rider_updated_at': riderUpdatedAt!.toIso8601String(),
+      if (storeLat != null) 'store_lat': storeLat,
+      if (storeLng != null) 'store_lng': storeLng,
+      if (storeName != null) 'store_name': storeName,
+      if (storeAddress != null) 'store_address': storeAddress,
       'assigned_rider_id': assignedRiderId,
       if (assignedRiderId != null) 'rider_id': assignedRiderId,
       'assigned_rider_name': assignedRiderName,

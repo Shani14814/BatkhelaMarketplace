@@ -234,7 +234,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         border: Border.all(color: AppColors.primary.withValues(alpha: 0.5)),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x33006D77),
+                            color: Color(0x33C8102E),
                             blurRadius: 20,
                             offset: Offset(0, 4),
                           ),

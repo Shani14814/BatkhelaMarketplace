@@ -37,8 +37,8 @@ class MarketplaceHeroBanner extends StatelessWidget {
         const LinearGradient(
           colors: [
             AppColors.primary,
-            Color(0xFF004D53),
-            AppColors.indigo,
+            AppColors.primaryDark,
+            AppColors.brandRedDeep,
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -53,7 +53,7 @@ class MarketplaceHeroBanner extends StatelessWidget {
         borderRadius: AppRadius.roundedXl,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x1A006D77),
+            color: Color(0x24C8102E),
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -137,7 +137,7 @@ class MarketplaceHeroBanner extends StatelessWidget {
                         Text(
                           subtitle!,
                           style: const TextStyle(
-                            color: Color(0xFFE0F7F6),
+                            color: Color(0xFFFFE4E6),
                             fontSize: 12,
                             height: 1.25,
                           ),
@@ -151,7 +151,7 @@ class MarketplaceHeroBanner extends StatelessWidget {
                           button: true,
                           label: ctaLabel,
                           child: Material(
-                            color: AppColors.softCyan,
+                            color: Colors.white,
                             borderRadius: AppRadius.roundedFull,
                             child: InkWell(
                               onTap: onCtaTap,
@@ -164,7 +164,7 @@ class MarketplaceHeroBanner extends StatelessWidget {
                                 child: Text(
                                   ctaLabel!,
                                   style: const TextStyle(
-                                    color: Color(0xFF004D53),
+                                    color: AppColors.primaryDark,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),

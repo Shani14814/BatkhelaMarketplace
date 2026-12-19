@@ -15,13 +15,14 @@ void main() {
     );
   }
 
-  group('Google Stitch Design Tokens & Theme Tests', () {
-    test('AppColors contains official Stitch tokens', () {
-      expect(AppColors.primary, const Color(0xFF006D77));
+  group('Parsalpanda Design Tokens & Theme Tests', () {
+    test('AppColors contains official Parsalpanda Signature Red tokens', () {
+      expect(AppColors.primary, const Color(0xFFC8102E));
+      expect(AppColors.primaryDark, const Color(0xFF9E0B22));
       expect(AppColors.indigo, const Color(0xFF5354C7));
       expect(AppColors.coral, const Color(0xFFFE7766));
-      expect(AppColors.softCyan, const Color(0xFF9FF0FB));
-      expect(AppColors.backgroundLight, const Color(0xFFF3F2FF));
+      expect(AppColors.softRose, const Color(0xFFFDA4AF));
+      expect(AppColors.backgroundLight, const Color(0xFFF8F7F9));
     });
 
     testWidgets('AppTheme builds valid light and dark ThemeData', (tester) async {

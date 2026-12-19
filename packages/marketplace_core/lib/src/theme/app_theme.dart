@@ -24,7 +24,7 @@ class AppTheme {
   static const Color statusDelivered = AppColors.success;
   static const Color statusCancelled = AppColors.error;
 
-  /// Google Stitch Light Theme (Soft Lilac base, Deep Teal primary, Indigo accent)
+  /// Parsalpanda Signature Red Light Theme
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,

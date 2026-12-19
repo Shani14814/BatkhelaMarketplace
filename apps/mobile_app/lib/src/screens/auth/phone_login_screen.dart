@@ -369,7 +369,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                           borderRadius: AppRadius.roundedXl,
                           boxShadow: [
                             BoxShadow(
-                              color: Color(0x44006D77),
+                              color: Color(0x44C8102E),
                               blurRadius: 20,
                               offset: Offset(0, 8),
                             ),

@@ -36,7 +36,7 @@ class RoleSelectorScreen extends StatelessWidget {
                   borderRadius: AppRadius.roundedXl,
                   boxShadow: [
                     BoxShadow(
-                      color: Color(0x33006D77),
+                      color: Color(0x33C8102E),
                       blurRadius: 16,
                       offset: Offset(0, 4),
                     ),

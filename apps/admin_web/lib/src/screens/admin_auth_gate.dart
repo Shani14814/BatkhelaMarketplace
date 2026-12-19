@@ -148,7 +148,7 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
 
         // Unauthorized or unauthenticated: Render Google Stitch Admin Login
         return Scaffold(
-          backgroundColor: const Color(0xFF0B1120),
+          backgroundColor: const Color(0xFF0F1117),
           body: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24.0),
@@ -156,14 +156,14 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                 width: 440,
                 padding: const EdgeInsets.all(36.0),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF1E293B)),
+                  color: const Color(0xFF141418),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF272730)),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x66000000),
-                      blurRadius: 30,
-                      offset: Offset(0, 10),
+                      color: Color(0x77000000),
+                      blurRadius: 32,
+                      offset: Offset(0, 12),
                     ),
                   ],
                 ),
@@ -183,12 +183,12 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                           ),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: AppColors.softCyan.withValues(alpha: 0.35),
+                            color: AppColors.softRose.withValues(alpha: 0.4),
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.4),
-                              blurRadius: 20,
+                              color: AppColors.primary.withValues(alpha: 0.48),
+                              blurRadius: 22,
                               offset: const Offset(0, 6),
                             ),
                           ],
@@ -302,21 +302,21 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                     const SizedBox(height: 16),
                     Center(
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B),
+                          color: const Color(0xFF231318),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: AppColors.softCyan.withValues(alpha: 0.25),
+                            color: AppColors.softRose.withValues(alpha: 0.3),
                           ),
                         ),
                         child: const Text(
-                          'Parsalpanda Admin • v2.3',
+                          'Parsalpanda Admin • v2.4',
                           style: TextStyle(
-                            color: AppColors.softCyan,
+                            color: AppColors.softRose,
                             fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.4,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
                           ),
                         ),
                       ),

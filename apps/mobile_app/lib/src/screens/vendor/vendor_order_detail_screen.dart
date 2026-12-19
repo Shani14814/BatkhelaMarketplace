@@ -58,10 +58,10 @@ class VendorOrderDetailScreen extends StatelessWidget {
 
               // Status Timeline / Instructions
               _buildTimelineCard(context, liveOrder),
-              const SizedBox(height: 100),
+              const SizedBox(height: 24),
             ],
           ),
-          bottomSheet: _buildBottomActionBar(context, liveOrder),
+          bottomNavigationBar: _buildBottomActionBar(context, liveOrder),
         );
       },
     );
@@ -1019,12 +1019,33 @@ class VendorOrderDetailScreen extends StatelessWidget {
     final ctrl = VendorDemoController.instance;
     final isBusy = ctrl.updatingOrderId == liveOrder.id;
 
-    if (liveOrder.status == OrderStatus.placed) {
+    Widget wrapActionBar(Widget child) {
       return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Colors.grey.shade200)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha(14),
+              blurRadius: 12,
+              offset: const Offset(0, -3),
+            ),
+          ],
+        ),
         child: SafeArea(
-          child: Row(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    if (liveOrder.status == OrderStatus.placed) {
+      return wrapActionBar(
+        Row(
             children: [
               Expanded(
                 child: OutlinedButton(
@@ -1072,15 +1093,11 @@ class VendorOrderDetailScreen extends StatelessWidget {
                 ),
               ),
             ],
-          ),
         ),
       );
     } else if (liveOrder.status == OrderStatus.accepted) {
-      return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: SafeArea(
-          child: SizedBox(
+      return wrapActionBar(
+        SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
@@ -1105,15 +1122,11 @@ class VendorOrderDetailScreen extends StatelessWidget {
                   : const Icon(Icons.soup_kitchen_outlined),
               label: const Text('Start Food Preparation', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-          ),
         ),
       );
     } else if (liveOrder.status == OrderStatus.preparing) {
-      return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: SafeArea(
-          child: Row(
+      return wrapActionBar(
+        Row(
             children: [
               Expanded(
                 child: ElevatedButton.icon(
@@ -1160,15 +1173,11 @@ class VendorOrderDetailScreen extends StatelessWidget {
                 ),
               ),
             ],
-          ),
         ),
       );
     } else if (liveOrder.status == OrderStatus.readyForPickup) {
-      return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: SafeArea(
-          child: SizedBox(
+      return wrapActionBar(
+        SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
@@ -1192,15 +1201,11 @@ class VendorOrderDetailScreen extends StatelessWidget {
               icon: const Icon(Icons.two_wheeler_rounded),
               label: const Text('Khud Le Jayein (Start Vendor Self-Delivery)', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-          ),
         ),
       );
     } else if (liveOrder.status == OrderStatus.outForDelivery) {
-      return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: SafeArea(
-          child: Row(
+      return wrapActionBar(
+        Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
@@ -1244,7 +1249,6 @@ class VendorOrderDetailScreen extends StatelessWidget {
                 ),
               ),
             ],
-          ),
         ),
       );
     }

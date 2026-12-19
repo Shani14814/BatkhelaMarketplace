@@ -14,6 +14,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _selectedTabIndex = 0;
   String _vendorSearchQuery = '';
   String _vendorStatusFilter = 'All';
+  String _riderSearchQuery = '';
+  String _riderStatusFilter = 'All';
+  bool _isManualSyncing = false;
 
   late final TextEditingController _baseDeliveryFeeCtrl;
   late final TextEditingController _perKmFeeCtrl;
@@ -100,6 +103,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     await AuthService.instance.signOut();
   }
 
+  Future<void> _handleManualSync() async {
+    if (_isManualSyncing) return;
+    setState(() => _isManualSyncing = true);
+    try {
+      await AdminDemoController.instance.syncFromMySql();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Parsalpanda live data synced from server.'),
+            backgroundColor: AppColors.primary,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isManualSyncing = false);
+      }
+    }
+  }
+
   bool _isGovernanceNotification(MarketplaceNotification n) {
     return n.type == NotificationType.newVendorKyc ||
         n.type == NotificationType.newRiderKyc ||
@@ -151,9 +175,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ----------------------------------------------------
   Widget _buildSidebar(AdminDemoController ctrl, {bool isDrawer = false}) {
     return Container(
-      width: 264,
+      width: 268,
       decoration: const BoxDecoration(
-        color: _sidebarBg,
+        gradient: LinearGradient(
+          colors: [Color(0xFF0B1120), _sidebarBg, Color(0xFF0A1B24)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
         border: Border(right: BorderSide(color: _sidebarDivider)),
       ),
       child: Column(
@@ -165,15 +193,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(9),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(10),
+                    gradient: const LinearGradient(
+                      colors: [AppColors.primary, AppColors.primaryDark],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.softCyan.withValues(alpha: 0.4),
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.35),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
+                        color: AppColors.primary.withValues(alpha: 0.42),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
@@ -189,17 +224,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          letterSpacing: 1.2,
+                          fontSize: 15.5,
+                          letterSpacing: 1.3,
                         ),
                       ),
                       SizedBox(height: 2),
                       Text(
                         'Super Admin Control',
                         style: TextStyle(
-                          color: Color(0xFF94A3B8),
+                          color: AppColors.softCyan,
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -223,7 +258,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       color: Color(0xFF64748B),
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
+                      letterSpacing: 1.2,
                     ),
                   ),
                 ),
@@ -251,49 +286,92 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
 
-          // Admin User Footer
+          // Admin User Footer + Build Tag
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             decoration: const BoxDecoration(
               color: _sidebarFooterBg,
               border: Border(top: BorderSide(color: _sidebarDivider)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'SA',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Platform Admin',
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.indigo],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        'SA',
                         style: TextStyle(
                           color: Colors.white,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w800,
                           fontSize: 13,
                         ),
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      Text(
-                        'Parsalpanda Central Hub',
-                        style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Platform Admin',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          SizedBox(height: 1),
+                          Text(
+                            'Parsalpanda Central Hub',
+                            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF132234),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: AppColors.softCyan.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CircleAvatar(radius: 3.5, backgroundColor: AppColors.softCyan),
+                      SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          'Parsalpanda Admin • v2.3',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.softCyan,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -318,9 +396,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       padding: const EdgeInsets.only(bottom: 5),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(11),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           hoverColor: Colors.white.withValues(alpha: 0.06),
           splashColor: AppColors.primary.withValues(alpha: 0.25),
           onTap: () {
@@ -331,28 +409,47 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.primary : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              gradient: isSelected
+                  ? const LinearGradient(
+                      colors: [AppColors.primary, Color(0xFF00555D)],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    )
+                  : null,
+              borderRadius: BorderRadius.circular(11),
+              border: isSelected
+                  ? Border.all(color: AppColors.softCyan.withValues(alpha: 0.28))
+                  : null,
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.35),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
+                        color: AppColors.primary.withValues(alpha: 0.38),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
                     ]
                   : null,
             ),
             child: Row(
               children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 3,
+                  height: isSelected ? 18 : 0,
+                  margin: const EdgeInsets.only(right: 9),
+                  decoration: BoxDecoration(
+                    color: AppColors.softCyan,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
                 Icon(
                   isSelected ? activeIcon : icon,
                   color: isSelected ? Colors.white : const Color(0xFF94A3B8),
-                  size: 20,
+                  size: 19,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 11),
                 Expanded(
                   child: Text(
                     title,
@@ -370,6 +467,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.coral,
                       borderRadius: BorderRadius.circular(999),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.coral.withValues(alpha: 0.4),
+                          blurRadius: 6,
+                        ),
+                      ],
                     ),
                     child: Text(
                       '$badge',
@@ -396,11 +499,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final showLiveText = screenWidth >= 720;
 
     return Container(
-      height: 72,
+      height: 74,
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 28 : 14),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: _cardBorder)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x0A0F172A),
+            blurRadius: 12,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -508,25 +618,72 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(width: 10),
 
+          // Quick Refresh Button
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _cardBorder),
+            ),
+            child: IconButton(
+              icon: _isManualSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: AppColors.primary,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.refresh_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+              tooltip: 'Sync live data from server',
+              onPressed: _isManualSyncing ? null : _handleManualSync,
+            ),
+          ),
+          const SizedBox(width: 10),
+
           // Live Node Status Pill
           if (showLiveText) ...[
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.primaryLight,
+                    AppColors.softCyanLight.withValues(alpha: 0.7),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircleAvatar(radius: 4, backgroundColor: AppColors.primary),
-                  SizedBox(width: 8),
-                  Text(
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: AppColors.success,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.success.withValues(alpha: 0.55),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
                     'Parsalpanda Node: LIVE',
                     style: TextStyle(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDark,
+                      fontWeight: FontWeight.w800,
                       fontSize: 12,
                     ),
                   ),
@@ -598,7 +755,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 5:
         return 'Manage promotional banners and merchant boost campaigns';
       case 6:
-        return 'Enable Batkhela sub-zones and regional expansion cities';
+        return 'Enable regional sub-zones and Parsalpanda expansion cities';
       case 7:
         return 'Delivery fees, commission defaults, and platform wallet configuration';
       default:
@@ -642,13 +799,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       margin: margin,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor ?? _cardBorder),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x090F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+            color: Color(0x0B0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 5),
           ),
         ],
       ),
@@ -772,6 +929,125 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Executive Parsalpanda Command Strip
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF0F172A), AppColors.primaryDark, AppColors.primary],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primaryDark.withValues(alpha: 0.22),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 720;
+              final titleColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.softCyan.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: AppColors.softCyan.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Text(
+                          'EXECUTIVE GOVERNANCE',
+                          style: TextStyle(
+                            color: AppColors.softCyan,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Parsalpanda Marketplace Command Center',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${ctrl.activeVendorsCount} live stores • ${ctrl.activeRidersCount} verified riders • ${ctrl.activeCitiesCount} active zone(s)',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.82),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              );
+
+              final quickButtons = Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: () => setState(() => _selectedTabIndex = 1),
+                    icon: const Icon(Icons.storefront_rounded, size: 16),
+                    label: const Text('Manage Vendors'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.primaryDark,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _selectedTabIndex = 2),
+                    icon: const Icon(Icons.two_wheeler_rounded, size: 16),
+                    label: const Text('Manage Fleet'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ],
+              );
+
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [titleColumn, const SizedBox(height: 14), quickButtons],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: titleColumn),
+                  const SizedBox(width: 16),
+                  quickButtons,
+                ],
+              );
+            },
+          ),
+        ),
+
         // 6 High-Level Platform Governance KPIs
         LayoutBuilder(
           builder: (context, constraints) {
@@ -791,8 +1067,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.activeVendorsCount} Stores',
                     icon: Icons.storefront_outlined,
                     iconColor: AppColors.primary,
+                    iconBackgroundColor: AppColors.primaryLight,
                     trend: '${ctrl.suspendedVendorsCount} suspended stores',
                     isPositive: ctrl.suspendedVendorsCount == 0,
+                    onTap: () => setState(() => _selectedTabIndex = 1),
                   ),
                 ),
                 SizedBox(
@@ -802,9 +1080,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.pendingVendorsCount} Pending',
                     icon: Icons.pending_actions_outlined,
                     iconColor: AppColors.coral,
+                    iconBackgroundColor: AppColors.coralLight,
                     subtitle: ctrl.pendingVendorsCount > 0
                         ? 'Awaiting KYC review'
                         : 'All vendor applications reviewed',
+                    onTap: () => setState(() => _selectedTabIndex = 1),
                   ),
                 ),
                 SizedBox(
@@ -814,8 +1094,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.activeRidersCount} Riders',
                     icon: Icons.two_wheeler_outlined,
                     iconColor: AppColors.indigo,
-                    trend: 'Verified Batkhela fleet',
+                    iconBackgroundColor: AppColors.indigoLight,
+                    trend: 'Verified Parsalpanda fleet',
                     isPositive: true,
+                    onTap: () => setState(() => _selectedTabIndex = 2),
                   ),
                 ),
                 SizedBox(
@@ -825,9 +1107,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.pendingRidersCount} Pending',
                     icon: Icons.badge_outlined,
                     iconColor: AppColors.coral,
+                    iconBackgroundColor: AppColors.coralLight,
                     subtitle: ctrl.pendingRidersCount > 0
                         ? 'CNIC & bike docs awaiting review'
                         : 'All rider applications cleared',
+                    onTap: () => setState(() => _selectedTabIndex = 2),
                   ),
                 ),
                 SizedBox(
@@ -837,8 +1121,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.activeCategoriesCount} / ${ctrl.categories.length}',
                     icon: Icons.category_outlined,
                     iconColor: AppColors.primary,
+                    iconBackgroundColor: AppColors.primaryLight,
                     trend: 'Storefront taxonomy live',
                     isPositive: true,
+                    onTap: () => setState(() => _selectedTabIndex = 3),
                   ),
                 ),
                 SizedBox(
@@ -848,7 +1134,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     value: '${ctrl.activePromotionsCount} Campaigns',
                     icon: Icons.campaign_outlined,
                     iconColor: AppColors.indigo,
+                    iconBackgroundColor: AppColors.indigoLight,
                     subtitle: '${ctrl.activeCitiesCount} active delivery zone(s)',
+                    onTap: () => setState(() => _selectedTabIndex = 5),
                   ),
                 ),
               ],
@@ -862,9 +1150,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: AppColors.coral.withValues(alpha: 0.07),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.coral.withValues(alpha: 0.28)),
+              gradient: const LinearGradient(
+                colors: [
+                  AppColors.coralLight,
+                  Colors.white,
+                ],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.coral.withValues(alpha: 0.35)),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.coral.withValues(alpha: 0.08),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -882,7 +1184,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Verify vendor merchant profiles and rider CNIC documents to expand Batkhela coverage.',
+                      'Verify vendor merchant profiles and rider CNIC documents to expand Parsalpanda coverage.',
                       style: TextStyle(fontSize: 12.5, color: Color(0xFF334155)),
                     ),
                   ],
@@ -1936,11 +2238,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // 3. RIDERS TAB (APPROVALS & FLEET VERIFICATION)
   // ----------------------------------------------------
   Widget _buildRidersTab(AdminDemoController ctrl) {
-    final pending = ctrl.riders.where((r) => r.status == ApprovalStatus.pending).toList();
-    final approved = ctrl.riders.where((r) => r.status == ApprovalStatus.approved).toList();
+    bool matchesFilter(AdminRiderApplication r) {
+      final q = _riderSearchQuery.toLowerCase();
+      final matchesQuery = q.isEmpty ||
+          r.riderName.toLowerCase().contains(q) ||
+          r.phone.toLowerCase().contains(q) ||
+          r.plateNumber.toLowerCase().contains(q) ||
+          r.assignedStoreName.toLowerCase().contains(q) ||
+          (r.username?.toLowerCase().contains(q) ?? false);
+      if (!matchesQuery) return false;
+      switch (_riderStatusFilter) {
+        case 'Pending':
+          return r.status == ApprovalStatus.pending;
+        case 'Active':
+          return r.status == ApprovalStatus.approved;
+        case 'Suspended':
+          return r.status == ApprovalStatus.suspended || r.status == ApprovalStatus.rejected;
+        default:
+          return true;
+      }
+    }
+
+    final pending = ctrl.riders
+        .where((r) => r.status == ApprovalStatus.pending && matchesFilter(r))
+        .toList();
+    final approved = ctrl.riders
+        .where((r) => r.status == ApprovalStatus.approved && matchesFilter(r))
+        .toList();
     final suspendedOrRejected = ctrl.riders
         .where(
-          (r) => r.status == ApprovalStatus.suspended || r.status == ApprovalStatus.rejected,
+          (r) =>
+              (r.status == ApprovalStatus.suspended || r.status == ApprovalStatus.rejected) &&
+              matchesFilter(r),
         )
         .toList();
 
@@ -1949,10 +2278,72 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       children: [
         _buildSectionHeader(
           title: 'Rider Fleet Verification & Onboarding',
-          subtitle: 'Verify rider CNIC records, bike plates, and govern active fleet access.',
+          subtitle: 'Verify rider CNIC records, bike plates, and assign riders to All Vendors or a dedicated store.',
           trailing: _buildStatusBadge(
             label: '${ctrl.activeRidersCount} Verified • ${ctrl.pendingRidersCount} Pending',
             color: AppColors.indigo,
+          ),
+        ),
+
+        // Rider Search & Status Filter Bar
+        _buildExecutiveCard(
+          margin: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final searchField = TextField(
+                decoration: InputDecoration(
+                  hintText: 'Search riders by name, phone, plate, or assigned vendor...',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _cardBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _cardBorder),
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                ),
+                onChanged: (val) => setState(() => _riderSearchQuery = val.trim()),
+              );
+
+              final chips = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: ['All', 'Pending', 'Active', 'Suspended'].map((label) {
+                  final selected = _riderStatusFilter == label;
+                  return ChoiceChip(
+                    label: Text(label),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _riderStatusFilter = label),
+                    selectedColor: AppColors.indigo.withValues(alpha: 0.14),
+                    labelStyle: TextStyle(
+                      color: selected ? AppColors.indigo : const Color(0xFF475569),
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
+                  );
+                }).toList(),
+              );
+
+              if (constraints.maxWidth < 760) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [searchField, const SizedBox(height: 12), chips],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 16),
+                  chips,
+                ],
+              );
+            },
           ),
         ),
 
@@ -1984,7 +2375,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 12),
-        ...approved.map(_buildRiderCard),
+        if (approved.isEmpty)
+          _buildExecutiveCard(
+            child: const Center(
+              child: Text(
+                'No active riders match your current filter.',
+                style: TextStyle(color: Color(0xFF64748B)),
+              ),
+            ),
+          )
+        else
+          ...approved.map(_buildRiderCard),
 
         if (suspendedOrRejected.isNotEmpty) ...[
           const SizedBox(height: 24),
@@ -2282,7 +2683,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ],
               ),
               subtitle: Text(
-                'Display Order: ${cat.displayOrder} • ${cat.productCount} active products in Batkhela',
+                'Display Order: ${cat.displayOrder} • ${cat.productCount} active products on Parsalpanda',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               trailing: Row(
@@ -2478,7 +2879,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   void _showAddPromotionDialog(BuildContext context) {
     final titleCtrl = TextEditingController();
-    final storeCtrl = TextEditingController(text: 'All Batkhela Stores');
+    final storeCtrl = TextEditingController(text: 'All Parsalpanda Stores');
     final bannerTextCtrl = TextEditingController();
 
     showDialog<void>(
@@ -2537,7 +2938,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       children: [
         _buildSectionHeader(
           title: 'Regional Expansion Matrix',
-          subtitle: 'Manage operational cities and Batkhela delivery coverage zones.',
+          subtitle: 'Manage operational cities and Parsalpanda delivery coverage zones.',
           trailing: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,

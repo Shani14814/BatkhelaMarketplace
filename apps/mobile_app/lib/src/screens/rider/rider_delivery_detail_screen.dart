@@ -86,10 +86,10 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
 
               // Package Item Checklist
               _buildItemChecklistCard(context, liveDelivery),
-              const SizedBox(height: 80),
+              const SizedBox(height: 24),
             ],
           ),
-          bottomSheet: _buildContextualActionBar(context, liveDelivery),
+          bottomNavigationBar: _buildContextualActionBar(context, liveDelivery),
         );
       },
     );
@@ -363,83 +363,111 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
 
     if (liveDelivery.stage == DeliveryStage.offered) {
       return Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Colors.grey.shade200)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha(14),
+              blurRadius: 12,
+              offset: const Offset(0, -3),
+            ),
+          ],
+        ),
         child: SafeArea(
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      RiderDemoController.instance.declineAssignment(liveDelivery.id);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Delivery offer declined.')),
+                      );
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('Decline'),
                   ),
-                  onPressed: () {
-                    RiderDemoController.instance.declineAssignment(liveDelivery.id);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Delivery offer declined.')),
-                    );
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Decline'),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      RiderDemoController.instance.acceptAssignment(liveDelivery.id);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Assignment Accepted! Head to store for pickup.')),
+                      );
+                    },
+                    child: const Text('Accept Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
-                  onPressed: () {
-                    RiderDemoController.instance.acceptAssignment(liveDelivery.id);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Assignment Accepted! Head to store for pickup.')),
-                    );
-                  },
-                  child: const Text('Accept Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
 
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(14),
+            blurRadius: 12,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
       child: SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _stageActionColor(liveDelivery.stage),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
-            onPressed: () {
-              if (liveDelivery.stage == DeliveryStage.arrivedAtPickup) {
-                _showPickupChecklistSheet(context, liveDelivery);
-              } else if (liveDelivery.stage == DeliveryStage.onTheWay) {
-                _showProofOfDeliverySheet(context, liveDelivery);
-              } else {
-                RiderDemoController.instance.progressDeliveryStage(liveDelivery.id);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Status updated: ${liveDelivery.stage.nextActionLabel}')),
-                );
-              }
-            },
-            icon: Icon(_stageActionIcon(liveDelivery.stage)),
-            label: Text(
-              liveDelivery.stage.nextActionLabel,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _stageActionColor(liveDelivery.stage),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: () {
+                if (liveDelivery.stage == DeliveryStage.arrivedAtPickup) {
+                  _showPickupChecklistSheet(context, liveDelivery);
+                } else if (liveDelivery.stage == DeliveryStage.onTheWay) {
+                  _showProofOfDeliverySheet(context, liveDelivery);
+                } else {
+                  RiderDemoController.instance.progressDeliveryStage(liveDelivery.id);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Status updated: ${liveDelivery.stage.nextActionLabel}')),
+                  );
+                }
+              },
+              icon: Icon(_stageActionIcon(liveDelivery.stage)),
+              label: Text(
+                liveDelivery.stage.nextActionLabel,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
             ),
           ),
         ),
@@ -456,6 +484,8 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
       ),
       builder: (modalCtx) {
         return SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 16),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -617,6 +647,8 @@ class RiderDeliveryDetailScreen extends StatelessWidget {
             }
 
             return SafeArea(
+              top: false,
+              minimum: const EdgeInsets.only(bottom: 16),
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(

@@ -1669,8 +1669,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     if (cart.items.isEmpty) return const SizedBox.shrink();
 
     return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           decoration: BoxDecoration(

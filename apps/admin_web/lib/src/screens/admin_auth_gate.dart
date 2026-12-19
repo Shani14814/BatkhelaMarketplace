@@ -176,13 +176,20 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                       child: Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: const [
+                          gradient: const LinearGradient(
+                            colors: [AppColors.primary, AppColors.primaryDark],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppColors.softCyan.withValues(alpha: 0.35),
+                          ),
+                          boxShadow: [
                             BoxShadow(
-                              color: Color(0x33006D77),
-                              blurRadius: 16,
-                              offset: Offset(0, 4),
+                              color: AppColors.primary.withValues(alpha: 0.4),
+                              blurRadius: 20,
+                              offset: const Offset(0, 6),
                             ),
                           ],
                         ),
@@ -241,7 +248,7 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                       controller: _emailController,
                       style: const TextStyle(color: Colors.white, fontSize: 14),
                       decoration: InputDecoration(
-                        hintText: 'admin@batkhela.marketplace',
+                        hintText: 'admin@parsalpanda.com',
                         hintStyle: const TextStyle(color: Color(0xFF64748B)),
                         prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF94A3B8), size: 18),
                         filled: true,
@@ -290,6 +297,28 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                               )
                             : const Text('Sign In to Control Center', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: AppColors.softCyan.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: const Text(
+                          'Parsalpanda Admin • v2.3',
+                          style: TextStyle(
+                            color: AppColors.softCyan,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
                       ),
                     ),
                     if (!kReleaseMode) ...[

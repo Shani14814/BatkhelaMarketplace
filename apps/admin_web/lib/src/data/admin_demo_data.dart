@@ -315,7 +315,7 @@ class AdminDemoController extends ChangeNotifier {
   final List<AdminHomepageSection> homepageSections = [
     AdminHomepageSection(id: 'SEC-1', title: 'Top Promotional Hero Banners', sectionType: 'HeroCarousel', displayOrder: 1, isVisible: true),
     AdminHomepageSection(id: 'SEC-2', title: 'Explore Market Categories', sectionType: 'CategoryChipsGrid', displayOrder: 2, isVisible: true),
-    AdminHomepageSection(id: 'SEC-3', title: 'Featured Batkhela Merchants', sectionType: 'FeaturedStoresSlider', displayOrder: 3, isVisible: true),
+    AdminHomepageSection(id: 'SEC-3', title: 'Featured Parsalpanda Merchants', sectionType: 'FeaturedStoresSlider', displayOrder: 3, isVisible: true),
     AdminHomepageSection(id: 'SEC-4', title: 'Trending Lunch & BBQ Deals', sectionType: 'PopularProductsGrid', displayOrder: 4, isVisible: true),
     AdminHomepageSection(id: 'SEC-5', title: 'Special Weekend Discounts', sectionType: 'PromotionsBanner', displayOrder: 5, isVisible: false),
   ];
@@ -661,7 +661,7 @@ class AdminDemoController extends ChangeNotifier {
     final prom = AdminPromotionCampaign(
       id: 'PROM-${DateTime.now().millisecondsSinceEpoch}',
       title: title,
-      storeName: storeName.isEmpty ? 'All Batkhela Stores' : storeName,
+      storeName: storeName.isEmpty ? 'All Parsalpanda Stores' : storeName,
       discountBannerText: discountBannerText,
       startDate: DateTime.now(),
       endDate: DateTime.now().add(const Duration(days: 14)),
@@ -1077,7 +1077,7 @@ class AdminDemoController extends ChangeNotifier {
             return AdminPromotionCampaign(
               id: map['id']?.toString() ?? 'PROM',
               title: map['title']?.toString() ?? 'Promotion',
-              storeName: map['store_name']?.toString() ?? map['storeName']?.toString() ?? 'Batkhela Store',
+              storeName: map['store_name']?.toString() ?? map['storeName']?.toString() ?? 'Parsalpanda Store',
               discountBannerText: map['discount_banner_text']?.toString() ?? map['discountBannerText']?.toString() ?? '',
               startDate: DateTime.tryParse(map['start_date']?.toString() ?? '') ?? DateTime.now(),
               endDate: DateTime.tryParse(map['end_date']?.toString() ?? '') ?? DateTime.now().add(const Duration(days: 7)),

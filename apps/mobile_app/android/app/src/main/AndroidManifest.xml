@@ -22,7 +22,8 @@
     <application
         android:label="Parsalpanda"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
         
         <!-- Google Maps API Key Placeholder (Injected via BuildConfig / Manifest Placeholders) -->
         <meta-data

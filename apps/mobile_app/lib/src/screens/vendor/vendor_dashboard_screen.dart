@@ -123,24 +123,14 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                       width: 44,
                       height: 44,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withAlpha(20),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
+                      errorBuilder: (_, _, _) => const ParsalpandaBrandLogo.mark(
+                        size: 44,
+                        borderRadius: 12,
                       ),
                     )
-                  : Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withAlpha(20),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.storefront, color: AppColors.primary, size: 24),
+                  : const ParsalpandaBrandLogo.mark(
+                      size: 44,
+                      borderRadius: 12,
                     ),
             ),
             const SizedBox(width: 12),
@@ -175,7 +165,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         ctrl.store.isOpen ? 'ONLINE • Accepting Orders' : 'OFFLINE • Paused',
                         style: TextStyle(
                           fontSize: 11,
-                          color: ctrl.store.isOpen ? AppColors.primary : AppColors.error,
+                          color: ctrl.store.isOpen ? AppColors.success : AppColors.error,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

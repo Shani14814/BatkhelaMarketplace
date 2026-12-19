@@ -225,26 +225,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   children: [
                     const SizedBox(height: AppSpacing.md),
 
-                    // Shield Icon with Soft Glow
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.5)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x33C8102E),
-                            blurRadius: 20,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.verified_user_outlined,
-                        size: 38,
-                        color: AppColors.primaryLight,
-                      ),
+                    // Parsalpanda Brand Emblem
+                    const ParsalpandaBrandLogo.full(
+                      size: 92,
+                      borderRadius: 20,
                     ),
                     const SizedBox(height: AppSpacing.md),
 

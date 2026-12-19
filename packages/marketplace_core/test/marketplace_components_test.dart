@@ -16,13 +16,30 @@ void main() {
   }
 
   group('Parsalpanda Design Tokens & Theme Tests', () {
-    test('AppColors contains official Parsalpanda Signature Red tokens', () {
-      expect(AppColors.primary, const Color(0xFFC8102E));
-      expect(AppColors.primaryDark, const Color(0xFF9E0B22));
-      expect(AppColors.indigo, const Color(0xFF5354C7));
-      expect(AppColors.coral, const Color(0xFFFE7766));
-      expect(AppColors.softRose, const Color(0xFFFDA4AF));
-      expect(AppColors.backgroundLight, const Color(0xFFF8F7F9));
+    test('AppColors contains official soft warm Parsalpanda Red tokens', () {
+      expect(AppColors.primary, const Color(0xFFC81D32));
+      expect(AppColors.primaryDark, const Color(0xFFA31426));
+      expect(AppColors.brandRedDeep, const Color(0xFF7A1020));
+      expect(AppColors.backgroundLight, const Color(0xFFFAF6F0));
+      expect(AppColors.borderLight, const Color(0xFFEFE6DA));
+      expect(AppColors.creamSurface, const Color(0xFFF7EFE4));
+      expect(AppColors.textPrimary, const Color(0xFF18181B));
+      expect(AppColors.success, const Color(0xFF15803D));
+    });
+
+    testWidgets('ParsalpandaBrandLogo renders full and compact mark variants', (tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(
+          const Row(
+            children: [
+              ParsalpandaBrandLogo.full(size: 80),
+              SizedBox(width: 12),
+              ParsalpandaBrandLogo.mark(size: 40),
+            ],
+          ),
+        ),
+      );
+      expect(find.byType(ParsalpandaBrandLogo), findsNWidgets(2));
     });
 
     testWidgets('AppTheme builds valid light and dark ThemeData', (tester) async {

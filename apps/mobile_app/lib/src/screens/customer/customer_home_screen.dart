@@ -23,9 +23,9 @@ class CustomerHomeScreen extends StatefulWidget {
 }
 
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
-  static const Color _kBrandRed = Color(0xFFC8102E);
-  static const Color _kBrandDarkRed = Color(0xFF8B0018);
-  static const Color _kWarmCreamBg = Color(0xFFFAF6F0);
+  static const Color _kBrandRed = AppColors.primary;
+  static const Color _kBrandDarkRed = AppColors.primaryDark;
+  static const Color _kWarmCreamBg = AppColors.backgroundLight;
 
   int _currentNavIndex = 0;
   String _selectedCategory = 'all';
@@ -387,25 +387,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 // Brand Logo & Tagline
                 Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [_kBrandRed, _kBrandDarkRed],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _kBrandRed.withAlpha(60),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 26),
+                    const ParsalpandaBrandLogo.mark(
+                      size: 44,
+                      borderRadius: 13,
+                      showShadow: true,
                     ),
                     const SizedBox(width: 10),
                       const Column(

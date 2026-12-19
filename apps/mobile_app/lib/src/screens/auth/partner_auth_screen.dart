@@ -311,7 +311,7 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
     final roleTitle = _isVendor ? 'Merchant Portal' : 'Rider Partner Portal';
     final roleSubtitle = _isVendor
         ? 'Sign in to your store dashboard or create a new merchant account'
-        : 'Sign in to your delivery radar or apply to join our Batkhela fleet';
+        : 'Sign in to your delivery radar or apply to join our Parsalpanda fleet';
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
@@ -350,20 +350,11 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Role Icon & Heading
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.25),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.5)),
-                    ),
-                    child: Icon(
-                      _isVendor ? Icons.storefront_rounded : Icons.two_wheeler_rounded,
-                      size: 36,
-                      color: AppColors.primaryLight,
-                    ),
+                // Parsalpanda Brand Logo
+                const Center(
+                  child: ParsalpandaBrandLogo.full(
+                    size: 96,
+                    borderRadius: 20,
                   ),
                 ),
                 const SizedBox(height: 12),

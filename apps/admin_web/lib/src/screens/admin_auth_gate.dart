@@ -146,196 +146,220 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
           return const AdminDashboardScreen();
         }
 
-        // Unauthorized or unauthenticated: Render Google Stitch Admin Login
+        // Unauthorized or unauthenticated: Render Soft Warm Executive Parsalpanda Admin Login
         return Scaffold(
-          backgroundColor: const Color(0xFF0F1117),
-          body: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24.0),
-              child: Container(
-                width: 440,
-                padding: const EdgeInsets.all(36.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF141418),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF272730)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x77000000),
-                      blurRadius: 32,
-                      offset: Offset(0, 12),
+          backgroundColor: AppColors.backgroundLight,
+          body: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFFAF6F0), Color(0xFFF5ECE0)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24.0),
+                child: Container(
+                  width: 440,
+                  padding: const EdgeInsets.all(36.0),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFFFFF), Color(0xFFFDFBF7)],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                     ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Brand Icon
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [AppColors.primary, AppColors.primaryDark],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: AppColors.softRose.withValues(alpha: 0.4),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.48),
-                              blurRadius: 22,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.admin_panel_settings_outlined, color: Colors.white, size: 36),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.borderLight, width: 1.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 32,
+                        offset: const Offset(0, 12),
                       ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    const Text(
-                      'PARSALPANDA',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Super Admin Web Control Center',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
-                    ),
-                    const SizedBox(height: 28),
-
-                    // Access Denied / Error Banner
-                    if (_errorMessage != null || (profile != null && profile.role != UserRole.admin && profile.role != UserRole.superAdmin)) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.lock_outline, color: AppColors.error, size: 18),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _errorMessage ?? 'Access Denied: Insufficient administrator privileges.',
-                                style: const TextStyle(color: AppColors.error, fontSize: 12),
-                              ),
-                            ),
-                          ],
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Full Parsalpanda Brand Logo
+                      const Center(
+                        child: ParsalpandaBrandLogo.full(
+                          size: 112,
+                          borderRadius: 22,
                         ),
                       ),
                       const SizedBox(height: 18),
-                    ],
 
-                    // Email Input
-                    const Text('Admin Email', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _emailController,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'admin@parsalpanda.com',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF94A3B8), size: 18),
-                        filled: true,
-                        fillColor: const Color(0xFF1E293B),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Password Input
-                    const Text('Password', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: '••••••••',
-                        hintStyle: const TextStyle(color: Color(0xFF64748B)),
-                        prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF94A3B8), size: 18),
-                        filled: true,
-                        fillColor: const Color(0xFF1E293B),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      ),
-                      onSubmitted: (_) => _handleAdminLogin(),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Sign In Button
-                    SizedBox(
-                      height: 46,
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _handleAdminLogin,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          elevation: 2,
+                      const Text(
+                        'PARSALPANDA',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.4,
                         ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-                              )
-                            : const Text('Sign In to Control Center', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF231318),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: AppColors.softRose.withValues(alpha: 0.3),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Super Admin Web Control Center',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+
+                      // Access Denied / Error Banner
+                      if (_errorMessage != null || (profile != null && profile.role != UserRole.admin && profile.role != UserRole.superAdmin)) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.errorLight,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.lock_outline, color: AppColors.error, size: 18),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _errorMessage ?? 'Access Denied: Insufficient administrator privileges.',
+                                  style: const TextStyle(color: AppColors.error, fontSize: 12),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: const Text(
-                          'Parsalpanda Admin • v2.4',
-                          style: TextStyle(
-                            color: AppColors.softRose,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
+                        const SizedBox(height: 18),
+                      ],
+
+                      // Email Input
+                      const Text('Admin Email', style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _emailController,
+                        style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: 'admin@parsalpanda.com',
+                          hintStyle: const TextStyle(color: AppColors.textTertiary),
+                          prefixIcon: const Icon(Icons.email_outlined, color: AppColors.textSecondary, size: 18),
+                          filled: true,
+                          fillColor: AppColors.surfaceContainerLight,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.borderLight),
                           ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.borderLight),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         ),
                       ),
-                    ),
-                    if (!kReleaseMode) ...[
                       const SizedBox(height: 16),
-                      // Demo Super Admin 1-Click Access (Development / Testing Only)
-                      OutlinedButton.icon(
-                        onPressed: _isLoading ? null : _handleDemoAdminLogin,
-                        icon: const Icon(Icons.key, color: AppColors.primaryLight, size: 16),
-                        label: const Text('Demo Super Admin (1-Click Access)', style: TextStyle(color: AppColors.primaryLight, fontSize: 13)),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFF334155)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+
+                      // Password Input
+                      const Text('Password', style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _passwordController,
+                        obscureText: true,
+                        style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: '••••••••',
+                          hintStyle: const TextStyle(color: AppColors.textTertiary),
+                          prefixIcon: const Icon(Icons.lock_outline, color: AppColors.textSecondary, size: 18),
+                          filled: true,
+                          fillColor: AppColors.surfaceContainerLight,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.borderLight),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.borderLight),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
+                        onSubmitted: (_) => _handleAdminLogin(),
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Sign In Button
+                      SizedBox(
+                        height: 48,
+                        child: ElevatedButton(
+                          onPressed: _isLoading ? null : _handleAdminLogin,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            elevation: 0,
+                          ),
+                          child: _isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                                )
+                              : const Text('Sign In to Control Center', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                         ),
                       ),
+                      const SizedBox(height: 16),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryLight,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: const Text(
+                            'Parsalpanda Admin • v2.5',
+                            style: TextStyle(
+                              color: AppColors.primaryDark,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!kReleaseMode) ...[
+                        const SizedBox(height: 14),
+                        // Demo Super Admin 1-Click Access (Development / Testing Only)
+                        OutlinedButton.icon(
+                          onPressed: _isLoading ? null : _handleDemoAdminLogin,
+                          icon: const Icon(Icons.key, color: AppColors.primary, size: 16),
+                          label: const Text('Demo Super Admin (1-Click Access)', style: TextStyle(color: AppColors.primaryDark, fontSize: 13, fontWeight: FontWeight.w600)),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: AppColors.primary.withValues(alpha: 0.35)),
+                            backgroundColor: AppColors.primaryLight,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

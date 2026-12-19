@@ -31,10 +31,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   bool _settingsEdited = false;
   bool _isSavingSettings = false;
 
-  static const Color _sidebarBg = Color(0xFF141418);
-  static const Color _sidebarFooterBg = Color(0xFF0F1117);
-  static const Color _sidebarDivider = Color(0xFF23252F);
-  static const Color _cardBorder = Color(0xFFE2E8F0);
+  static const Color _sidebarBg = Color(0xFF18181C);
+  static const Color _sidebarFooterBg = Color(0xFF141418);
+  static const Color _sidebarDivider = Color(0xFF27272E);
+  static const Color _cardBorder = AppColors.borderLight;
 
   @override
   void initState() {
@@ -178,7 +178,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       width: 268,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF0F1117), _sidebarBg, Color(0xFF1C1014)],
+          colors: [Color(0xFF16161A), _sidebarBg, Color(0xFF201317)],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
@@ -186,33 +186,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ),
       child: Column(
         children: [
-          // Brand Header
+          // Brand Header with Crisp Parsalpanda Panda Mark
           Container(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
             alignment: Alignment.centerLeft,
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.primary, AppColors.primaryDark],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.softRose.withValues(alpha: 0.45),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.48),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 21),
+                const ParsalpandaBrandLogo.mark(
+                  size: 42,
+                  borderRadius: 12,
+                  showShadow: true,
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -372,7 +355,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       SizedBox(width: 7),
                       Flexible(
                         child: Text(
-                          'Parsalpanda Admin • v2.4',
+                          'Parsalpanda Admin • v2.5',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -806,11 +789,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor ?? _cardBorder),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x0B0F172A),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 16,
-            offset: Offset(0, 5),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -941,14 +924,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF24090F), AppColors.brandRedDeep, AppColors.primary],
+              colors: [Color(0xFF2B0B12), AppColors.brandRedDeep, AppColors.primary],
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
             ),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             boxShadow: [
               BoxShadow(
-                color: AppColors.primaryDark.withValues(alpha: 0.28),
+                color: AppColors.primaryDark.withValues(alpha: 0.22),
                 blurRadius: 20,
                 offset: const Offset(0, 6),
               ),

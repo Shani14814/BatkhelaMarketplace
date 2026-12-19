@@ -29,20 +29,9 @@ class RoleSelectorScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: AppRadius.roundedXl,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33C8102E),
-                      blurRadius: 16,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.storefront, size: 48, color: Colors.white),
+              const ParsalpandaBrandLogo.full(
+                size: 108,
+                borderRadius: 22,
               ),
               const SizedBox(height: AppSpacing.lg),
               const Text(

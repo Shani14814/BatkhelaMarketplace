@@ -361,21 +361,10 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                     children: [
                       const SizedBox(height: AppSpacing.sm),
 
-                      // Marketplace Brand Icon & Logo
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.lg),
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: AppRadius.roundedXl,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Color(0x44C8102E),
-                              blurRadius: 20,
-                              offset: Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.shopping_bag_outlined, size: 46, color: Colors.white),
+                      // Parsalpanda Brand Logo
+                      const ParsalpandaBrandLogo.full(
+                        size: 110,
+                        borderRadius: 22,
                       ),
                       const SizedBox(height: AppSpacing.md),
 

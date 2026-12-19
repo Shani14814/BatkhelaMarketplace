@@ -196,18 +196,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         toolbarHeight: 70,
         title: Row(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFC8102E), Color(0xFF8B0018)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(Icons.two_wheeler, color: Colors.white, size: 24),
+            const ParsalpandaBrandLogo.mark(
+              size: 44,
+              borderRadius: 13,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -241,7 +232,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                           ctrl.isOnline ? 'ONLINE • Radar Active' : 'OFFLINE • Paused',
                           style: TextStyle(
                             fontSize: 11,
-                            color: ctrl.isOnline ? AppColors.primary : AppColors.error,
+                            color: ctrl.isOnline ? AppColors.success : AppColors.error,
                             fontWeight: FontWeight.bold,
                           ),
                           maxLines: 1,

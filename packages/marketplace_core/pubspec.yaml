@@ -24,3 +24,6 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
+  assets:
+    - assets/branding/parsalpanda_logo_full.png
+    - assets/branding/parsalpanda_icon_mark.png

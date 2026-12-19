@@ -23,7 +23,7 @@ void main() {
     testWidgets('RoleSelectorScreen renders customer role and navigates to CustomerHomeScreen', (tester) async {
       await tester.pumpWidget(buildTestApp(const RoleSelectorScreen()));
 
-      expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
+      expect(find.text('PARSALPANDA'), findsOneWidget);
       expect(find.text('Customer Experience'), findsOneWidget);
 
       await tester.tap(find.text('Customer Experience'));
@@ -45,8 +45,8 @@ void main() {
 
       expect(find.text('DELIVERING TO'), findsOneWidget);
       expect(find.text(CustomerDemoData.activeDeliveryAddress), findsOneWidget);
-      expect(find.text('Batkhela Local Express'), findsOneWidget);
-      expect(find.text('Popular Stores in Batkhela'), findsOneWidget);
+      expect(find.text('Parsalpanda Express'), findsOneWidget);
+      expect(find.text('Nearby Stores on Parsalpanda'), findsOneWidget);
       expect(find.text('Khyber Shinwari Tikka & Karahi'), findsWidgets);
     });
 
@@ -56,12 +56,12 @@ void main() {
       // 1. Explore Tab
       await tester.tap(find.text('Explore'));
       await tester.pumpAndSettle();
-      expect(find.text('Explore Batkhela Businesses'), findsOneWidget);
+      expect(find.text('Explore Nearby Parsalpanda Stores'), findsOneWidget);
 
       // 2. Search Tab
       await tester.tap(find.text('Search'));
       await tester.pumpAndSettle();
-      expect(find.text('Search anything in Batkhela'), findsOneWidget);
+      expect(find.text('Search anything on Parsalpanda'), findsOneWidget);
 
       // 3. Orders Tab
       await tester.tap(find.text('Orders'));

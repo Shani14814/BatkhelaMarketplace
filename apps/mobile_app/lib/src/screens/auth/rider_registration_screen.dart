@@ -442,7 +442,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'By registering, you agree to Batkhela Marketplace delivery safety terms and road regulations.',
+                          'By registering, you agree to Parsalpanda delivery safety terms and road regulations.',
                           style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                         ),
                       ),

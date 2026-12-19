@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-/// Enumeration of all Storage Buckets in Batkhela Marketplace
+/// Enumeration of all Storage Buckets in Parsalpanda
 enum StorageBucket {
   userAvatars('user-avatars', 2 * 1024 * 1024, true), // 2 MB, Public Read
   storeLogos('store-logos', 3 * 1024 * 1024, true), // 3 MB, Public Read

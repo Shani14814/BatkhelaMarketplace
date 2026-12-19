@@ -172,10 +172,10 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
 
                   Text(
                     isApproved
-                        ? 'Congratulations! Your storefront is verified and active on the Batkhela Marketplace.'
+                        ? 'Congratulations! Your storefront is verified and active on Parsalpanda.'
                         : isRejected
                             ? 'Your store registration could not be approved due to incomplete documentation. Please review and resubmit.'
-                            : 'The Batkhela Commercial Onboarding Desk is reviewing your store registration, CNIC, and business address.',
+                            : 'The Parsalpanda Onboarding Desk is reviewing your store registration, CNIC, and business address.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.4),
                   ),

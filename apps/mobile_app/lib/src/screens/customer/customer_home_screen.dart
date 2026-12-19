@@ -31,6 +31,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   String _selectedCategory = 'all';
   String _currentAddress = CustomerDemoData.activeDeliveryAddress;
   String _searchQuery = '';
+  bool _isResolvingLocation = false;
 
   late final PageController _bannerPageController;
   int _currentBannerPage = 0;
@@ -42,13 +43,81 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     _bannerPageController = PageController(viewportFraction: 0.94);
     LiveSyncController.instance.addListener(_onLiveSyncChanged);
     LocaleController.instance.addListener(_onLiveSyncChanged);
-    LiveSyncController.instance.startLiveSync();
+    _initCustomerGpsAndSync();
     final currentUserId = AuthService.instance.currentProfile?.id ?? 'usr_customer_1';
     MarketplaceDataService.instance.notificationController.initSession(
       userId: currentUserId,
       role: 'customer',
     );
     _startBannerAutoScroll();
+  }
+
+  Future<void> _initCustomerGpsAndSync() async {
+    if (HostingerApiClient.instance.isTestEnvironment) {
+      LiveSyncController.instance.startLiveSync();
+      return;
+    }
+
+    final saved = await HostingerApiClient.instance.loadSavedCustomerLocation();
+    if (saved != null) {
+      CustomerDemoData.activeCustomerLat = saved.lat;
+      CustomerDemoData.activeCustomerLng = saved.lng;
+      CustomerDemoData.activeDeliveryAddress = saved.address;
+      CustomerDemoData.hasResolvedCustomerLocation = true;
+      if (mounted) {
+        setState(() => _currentAddress = saved.address);
+      }
+      LiveSyncController.instance.startLiveSync();
+      unawaited(LiveSyncController.instance.syncNow());
+      return;
+    }
+
+    // No cached location yet — auto-detect real-time GPS cleanly
+    if (mounted) setState(() => _isResolvingLocation = true);
+    try {
+      final gps = await HostingerApiClient.instance.getCurrentDeviceGps();
+      if (gps != null) {
+        final addr = await HostingerApiClient.instance.reverseGeocode(
+          gps.latitude,
+          gps.longitude,
+        );
+        await _applyCustomerLocation(
+          lat: gps.latitude,
+          lng: gps.longitude,
+          address: addr,
+          triggerSync: false,
+        );
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _isResolvingLocation = false);
+    LiveSyncController.instance.startLiveSync();
+    unawaited(LiveSyncController.instance.syncNow());
+  }
+
+  Future<void> _applyCustomerLocation({
+    required double lat,
+    required double lng,
+    required String address,
+    bool triggerSync = true,
+  }) async {
+    final cleanAddr = address.trim().isNotEmpty
+        ? address.trim()
+        : '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+    CustomerDemoData.activeCustomerLat = lat;
+    CustomerDemoData.activeCustomerLng = lng;
+    CustomerDemoData.activeDeliveryAddress = cleanAddr;
+    CustomerDemoData.hasResolvedCustomerLocation = true;
+    await HostingerApiClient.instance.saveCustomerLocation(
+      lat: lat,
+      lng: lng,
+      address: cleanAddr,
+    );
+    if (mounted) {
+      setState(() => _currentAddress = cleanAddr);
+    }
+    if (triggerSync) {
+      await LiveSyncController.instance.syncNow();
+    }
   }
 
   void _onLiveSyncChanged() {
@@ -339,30 +408,30 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 26),
                     ),
                     const SizedBox(width: 10),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Batkhela',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            color: _kBrandRed,
-                            letterSpacing: -0.6,
-                            height: 1.05,
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Parsalpanda',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: _kBrandRed,
+                              letterSpacing: -0.6,
+                              height: 1.05,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Batkhela Local Express',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF334155),
-                            letterSpacing: 0.4,
+                          Text(
+                            'Parsalpanda Express',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF334155),
+                              letterSpacing: 0.4,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ],
                 ),
 
@@ -477,7 +546,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  _currentAddress,
+                                  _isResolvingLocation ? 'Detecting your GPS location...' : _currentAddress,
                                   style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
@@ -788,170 +857,174 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
           const SizedBox(height: 18),
 
-          // 5. "Popular Picks" Horizontal Product Carousel (Exact Arby's Card Style with Red '+' Circle)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  LocaleController.instance.tr('home_popular_picks'),
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF1E293B),
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                InkWell(
-                  onTap: () {
-                    setState(() {
-                      _currentNavIndex = 2; // Open Search / All Products
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Row(
-                      children: [
-                        Text(
-                          'View All',
-                          style: TextStyle(
-                            color: _kBrandRed,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_rounded, size: 15, color: _kBrandRed),
-                      ],
+          // 5. "Popular Picks" Horizontal Product Carousel (only when nearby products exist)
+          if (popularProducts.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    LocaleController.instance.tr('home_popular_picks'),
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF1E293B),
+                      letterSpacing: -0.4,
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 228,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: popularProducts.take(10).length,
-              itemBuilder: (context, index) {
-                final product = popularProducts[index];
-                final store = CustomerDemoData.stores.firstWhere(
-                  (s) => s.id == product.vendorId,
-                  orElse: () => CustomerDemoData.stores.first,
-                );
-                final effectivePrice = product.discountPrice ?? product.price;
-
-                return Container(
-                  width: 158,
-                  margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(12),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => ProductDetailSheet.show(
-                      context,
-                      product: product,
-                      vendorId: store.id,
-                      vendorName: store.name,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _currentNavIndex = 2; // Open Search / All Products
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Row(
                         children: [
-                          // Product Image
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: SizedBox(
-                              height: 104,
-                              width: double.infinity,
-                              child: Image.network(
-                                product.imageUrl ?? '',
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => Container(
-                                  color: _kWarmCreamBg,
-                                  child: const Icon(Icons.fastfood_rounded, color: _kBrandRed, size: 36),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
                           Text(
-                            product.name,
-                            style: const TextStyle(
-                              fontSize: 13,
+                            'View All',
+                            style: TextStyle(
+                              color: _kBrandRed,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF1E293B),
-                              height: 1.2,
+                              fontSize: 13,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            store.name,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const Spacer(),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  'Rs. ${effectivePrice.toStringAsFixed(0)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w900,
-                                    color: _kBrandRed,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              InkWell(
-                                onTap: () => _handleQuickAddProduct(product, store),
-                                borderRadius: BorderRadius.circular(20),
-                                child: Container(
-                                  width: 30,
-                                  height: 30,
-                                  decoration: const BoxDecoration(
-                                    color: _kBrandRed,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
-                                ),
-                              ),
-                            ],
-                          ),
+                          SizedBox(width: 4),
+                          Icon(Icons.arrow_forward_rounded, size: 15, color: _kBrandRed),
                         ],
                       ),
                     ),
                   ),
-                );
-              },
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 228,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                itemCount: popularProducts.take(10).length,
+                itemBuilder: (context, index) {
+                  final product = popularProducts[index];
+                  final store = CustomerDemoData.stores.firstWhere(
+                    (s) => s.id == product.vendorId,
+                    orElse: () => CustomerDemoData.stores.first,
+                  );
+                  final effectivePrice = product.discountPrice ?? product.price;
+
+                  return Container(
+                    width: 158,
+                    margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(12),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => ProductDetailSheet.show(
+                        context,
+                        product: product,
+                        vendorId: store.id,
+                        vendorName: store.name,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Product Image
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: SizedBox(
+                                height: 104,
+                                width: double.infinity,
+                                child: Image.network(
+                                  product.imageUrl ?? '',
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    color: _kWarmCreamBg,
+                                    child: const Icon(Icons.fastfood_rounded, color: _kBrandRed, size: 36),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              product.name,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF1E293B),
+                                height: 1.2,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              store.distanceKm != null
+                                  ? '${store.name} • ${store.distanceKm!.toStringAsFixed(1)} km'
+                                  : store.name,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const Spacer(),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Rs. ${effectivePrice.toStringAsFixed(0)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      color: _kBrandRed,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                InkWell(
+                                  onTap: () => _handleQuickAddProduct(product, store),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: const BoxDecoration(
+                                      color: _kBrandRed,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
 
           const SizedBox(height: 16),
 
@@ -990,7 +1063,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'BATKHELA REWARDS',
+                          'PARSALPANDA REWARDS',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w900,
@@ -1023,7 +1096,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           backgroundColor: _kBrandRed,
-                          content: Text('Batkhela Rewards Activated! Free delivery unlocked on eligible stores.'),
+                          content: Text('Parsalpanda Rewards Activated! Free delivery unlocked on eligible stores.'),
                         ),
                       );
                     },
@@ -1076,12 +1149,57 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
           // Professional Vendor Cards List
           if (filteredStores.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(
-                child: Text(
-                  'No stores found in this category.',
-                  style: TextStyle(color: AppColors.textSecondary),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: _kBrandRed.withAlpha(40)),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: _kBrandRed.withAlpha(18),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.location_off_rounded, color: _kBrandRed, size: 28),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'No Parsalpanda stores delivering to this area yet',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'We only show stores within delivery range of "$_currentAddress". Try switching to another nearby area.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.35),
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _kBrandRed,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => _showLocationPicker(context),
+                      icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+                      label: const Text('Change Location', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -1098,6 +1216,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                   reviewCount: store.reviewCount,
                   deliveryTime: store.deliveryTime,
                   deliveryFee: store.deliveryFee,
+                  distanceBadge: store.distanceKm != null
+                      ? '${store.distanceKm!.toStringAsFixed(1)} km'
+                      : null,
                   badges: store.badges,
                   isClosed: !store.isOpen,
                   onTap: () => _navigateToStore(context, store),
@@ -1107,47 +1228,51 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
           const SizedBox(height: 8),
 
-          // 8. Recommended Products Section
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              'Recommended For You in Batkhela',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFF1E293B),
-                letterSpacing: -0.3,
+          // 8. Recommended Products Section (only when nearby products exist)
+          if (popularProducts.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'Recommended Near You on Parsalpanda',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF1E293B),
+                  letterSpacing: -0.3,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 10),
 
-          ...popularProducts.take(14).map((product) {
-            final store = CustomerDemoData.stores.firstWhere(
-              (s) => s.id == product.vendorId,
-              orElse: () => CustomerDemoData.stores.first,
-            );
+            ...popularProducts.take(14).map((product) {
+              final store = CustomerDemoData.stores.firstWhere(
+                (s) => s.id == product.vendorId,
+                orElse: () => CustomerDemoData.stores.first,
+              );
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: ProductCatalogCard(
-                name: product.name,
-                description: product.description,
-                category: product.category,
-                imageUrl: product.imageUrl,
-                price: product.price,
-                discountPrice: product.discountPrice,
-                isAvailable: product.isAvailable,
-                onTap: () => ProductDetailSheet.show(
-                  context,
-                  product: product,
-                  vendorId: store.id,
-                  vendorName: store.name,
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: ProductCatalogCard(
+                  name: product.name,
+                  description: product.description,
+                  category: store.distanceKm != null
+                      ? '${store.name} • ${store.distanceKm!.toStringAsFixed(1)} km'
+                      : (product.category ?? store.name),
+                  imageUrl: product.imageUrl,
+                  price: product.price,
+                  discountPrice: product.discountPrice,
+                  isAvailable: product.isAvailable,
+                  onTap: () => ProductDetailSheet.show(
+                    context,
+                    product: product,
+                    vendorId: store.id,
+                    vendorName: store.name,
+                  ),
+                  onAdd: () => _handleQuickAddProduct(product, store),
                 ),
-                onAdd: () => _handleQuickAddProduct(product, store),
-              ),
-            );
-          }),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -1212,7 +1337,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           padding: const EdgeInsets.all(AppSpacing.md),
           alignment: Alignment.centerLeft,
           child: Text(
-            'Explore Batkhela Businesses',
+            'Explore Nearby Parsalpanda Stores',
             style: AppTypography.headline(fontSize: 18, fontWeight: FontWeight.bold),
           ),
         ),
@@ -1244,29 +1369,60 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            itemCount: filteredStores.length,
-            itemBuilder: (context, index) {
-              final store = filteredStores[index];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: VendorStoreCard(
-                  name: store.name,
-                  category: store.categoryName,
-                  address: store.address,
-                  imageUrl: store.imageUrl,
-                  rating: store.rating,
-                  reviewCount: store.reviewCount,
-                  deliveryTime: store.deliveryTime,
-                  deliveryFee: store.deliveryFee,
-                  badges: store.badges,
-                  isClosed: !store.isOpen,
-                  onTap: () => _navigateToStore(context, store),
+          child: filteredStores.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.location_off_rounded, size: 48, color: _kBrandRed),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'No Parsalpanda stores delivering to this area yet',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        const SizedBox(height: 10),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _kBrandRed,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => _showLocationPicker(context),
+                          icon: const Icon(Icons.edit_location_alt_rounded, size: 16),
+                          label: const Text('Change Location'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  itemCount: filteredStores.length,
+                  itemBuilder: (context, index) {
+                    final store = filteredStores[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      child: VendorStoreCard(
+                        name: store.name,
+                        category: store.categoryName,
+                        address: store.address,
+                        imageUrl: store.imageUrl,
+                        rating: store.rating,
+                        reviewCount: store.reviewCount,
+                        deliveryTime: store.deliveryTime,
+                        deliveryFee: store.deliveryFee,
+                        distanceBadge: store.distanceKm != null
+                            ? '${store.distanceKm!.toStringAsFixed(1)} km'
+                            : null,
+                        badges: store.badges,
+                        isClosed: !store.isOpen,
+                        onTap: () => _navigateToStore(context, store),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
       ],
     );
@@ -1338,7 +1494,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       Icon(Icons.search_rounded, size: 64, color: AppColors.textTertiary.withAlpha(120)),
                       const SizedBox(height: AppSpacing.sm),
                       const Text(
-                        'Search anything in Batkhela',
+                        'Search anything on Parsalpanda',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                       ),
                       const SizedBox(height: 4),
@@ -1370,6 +1526,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             reviewCount: store.reviewCount,
                             deliveryTime: store.deliveryTime,
                             deliveryFee: store.deliveryFee,
+                            distanceBadge: store.distanceKm != null
+                                ? '${store.distanceKm!.toStringAsFixed(1)} km'
+                                : null,
                             badges: store.badges,
                             isClosed: !store.isOpen,
                             onTap: () => _navigateToStore(context, store),
@@ -1642,7 +1801,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // ==========================================
   Widget _buildProfileView() {
     final profile = AuthService.instance.currentProfile;
-    final displayName = profile?.fullName ?? 'Batkhela Customer';
+    final displayName = profile?.fullName ?? 'Parsalpanda Customer';
     final displayPhone = profile?.phone.isNotEmpty == true ? profile!.phone : '+92 345 0000000';
 
     return Column(
@@ -1742,8 +1901,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       const Divider(height: 1),
                       ListTile(
                         leading: const Icon(Icons.headset_mic_outlined, color: AppColors.coral),
-                        title: const Text('Batkhela Support & Helpline'),
-                        subtitle: const Text('Local dispatch assistance: 0345-BATKHELA'),
+                        title: const Text('Parsalpanda Support & Helpline'),
+                        subtitle: const Text('Local dispatch assistance: +92 346 2417935'),
                         trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                         onTap: () {},
                       ),
@@ -1778,87 +1937,250 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   }
 
   void _showLocationPicker(BuildContext context) {
-    final locations = [
-      'Main Bazaar, Near Clock Tower, Batkhela',
-      'College Road, Batkhela',
-      'Civil Hospital Road, Batkhela',
-      'Thana Bazaar, Malakand',
-      'Zafar Park Road, Batkhela',
+    final presetLocations = <({String label, double lat, double lng})>[
+      (label: 'Main Bazaar, Near Clock Tower, Batkhela', lat: 34.6186, lng: 71.9723),
+      (label: 'College Road, Batkhela', lat: 34.6158, lng: 71.9698),
+      (label: 'Civil Hospital Road, Batkhela', lat: 34.6215, lng: 71.9756),
+      (label: 'Thana Bazaar, Malakand', lat: 34.6345, lng: 72.0706),
+      (label: 'Zafar Park Road, Batkhela', lat: 34.6230, lng: 71.9710),
     ];
+    final searchCtrl = TextEditingController();
+    Timer? debounce;
+    bool isDetecting = false;
+    bool isSearching = false;
+    List<LocationSearchResult> searchResults = const [];
 
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Select Delivery Location',
-                  style: AppTypography.headline(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _kBrandRed,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final gps = await HostingerApiClient.instance.getCurrentDeviceGps();
-                      if (gps != null && mounted) {
-                        final addr = await HostingerApiClient.instance.reverseGeocode(
-                          gps.latitude,
-                          gps.longitude,
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: AppSpacing.lg,
+                right: AppSpacing.lg,
+                top: AppSpacing.lg,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + AppSpacing.lg,
+              ),
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Select Delivery Location',
+                        style: AppTypography.headline(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Parsalpanda shows stores & products delivering within range of your chosen pin.',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _kBrandRed,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: isDetecting
+                              ? null
+                              : () async {
+                                  setSheetState(() => isDetecting = true);
+                                  final gps = await HostingerApiClient.instance.getCurrentDeviceGps();
+                                  if (gps != null) {
+                                    final addr = await HostingerApiClient.instance.reverseGeocode(
+                                      gps.latitude,
+                                      gps.longitude,
+                                    );
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    await _applyCustomerLocation(
+                                      lat: gps.latitude,
+                                      lng: gps.longitude,
+                                      address: addr,
+                                    );
+                                  } else {
+                                    if (ctx.mounted) {
+                                      setSheetState(() => isDetecting = false);
+                                    }
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Could not access GPS. Search your area below.'),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                          icon: isDetecting
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Icon(Icons.my_location_rounded, size: 18),
+                          label: Text(
+                            isDetecting ? 'Detecting GPS...' : 'Use Current GPS Location',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: searchCtrl,
+                        onChanged: (q) {
+                          debounce?.cancel();
+                          final trimmed = q.trim();
+                          if (trimmed.length < 2) {
+                            setSheetState(() {
+                              searchResults = const [];
+                              isSearching = false;
+                            });
+                            return;
+                          }
+                          setSheetState(() => isSearching = true);
+                          debounce = Timer(const Duration(milliseconds: 450), () async {
+                            final hits = await HostingerApiClient.instance.searchLocations(trimmed);
+                            if (!ctx.mounted) return;
+                            setSheetState(() {
+                              searchResults = hits;
+                              isSearching = false;
+                            });
+                          });
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Search area or city (e.g. Batkhela, Malakand, Mardan)...',
+                          prefixIcon: const Icon(Icons.search_rounded, color: _kBrandRed),
+                          suffixIcon: isSearching
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                )
+                              : (searchCtrl.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () {
+                                        searchCtrl.clear();
+                                        setSheetState(() => searchResults = const []);
+                                      },
+                                    )
+                                  : null),
+                          filled: true,
+                          fillColor: _kWarmCreamBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                      if (searchResults.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'SEARCH RESULTS',
+                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+                        ),
+                        const SizedBox(height: 4),
+                        ...searchResults.map((hit) {
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.place_rounded, color: _kBrandRed, size: 20),
+                            title: Text(
+                              hit.shortName,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              hit.displayName,
+                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () async {
+                              debounce?.cancel();
+                              Navigator.pop(ctx);
+                              await _applyCustomerLocation(
+                                lat: hit.lat,
+                                lng: hit.lng,
+                                address: hit.shortName,
+                              );
+                            },
+                          );
+                        }),
+                        const Divider(),
+                      ],
+                      const SizedBox(height: 10),
+                      const Text(
+                        'POPULAR AREAS',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 4),
+                      ...presetLocations.map((loc) {
+                        final isCurrent = loc.label == _currentAddress;
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.location_on,
+                            color: isCurrent ? _kBrandRed : AppColors.textTertiary,
+                          ),
+                          title: Text(
+                            loc.label,
+                            style: TextStyle(
+                              fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                              color: isCurrent ? _kBrandRed : AppColors.textPrimary,
+                            ),
+                          ),
+                          trailing: isCurrent ? const Icon(Icons.check, color: _kBrandRed) : null,
+                          onTap: () async {
+                            debounce?.cancel();
+                            Navigator.pop(ctx);
+                            await _applyCustomerLocation(
+                              lat: loc.lat,
+                              lng: loc.lng,
+                              address: loc.label,
+                            );
+                          },
                         );
-                        if (!mounted) return;
-                        setState(() {
-                          _currentAddress = addr;
-                          CustomerDemoData.activeDeliveryAddress = addr;
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.my_location, size: 18),
-                    label: const Text('Detect My Real Exact GPS Location'),
+                      }),
+                    ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                ...locations.map((loc) {
-                  final isCurrent = loc == _currentAddress;
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      Icons.location_on,
-                      color: isCurrent ? _kBrandRed : AppColors.textTertiary,
-                    ),
-                    title: Text(
-                      loc,
-                      style: TextStyle(
-                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                        color: isCurrent ? _kBrandRed : AppColors.textPrimary,
-                      ),
-                    ),
-                    trailing: isCurrent ? const Icon(Icons.check, color: _kBrandRed) : null,
-                    onTap: () {
-                      setState(() {
-                        _currentAddress = loc;
-                        CustomerDemoData.activeDeliveryAddress = loc;
-                      });
-                      Navigator.pop(ctx);
-                    },
-                  );
-                }),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
-    );
+    ).whenComplete(() {
+      debounce?.cancel();
+      searchCtrl.dispose();
+    });
   }
 
   void _showLiveTrackingSheet(BuildContext context, MarketplaceOrder order) {
@@ -1874,18 +2196,24 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
               (o) => o.id == order.id,
               orElse: () => order,
             );
-            final storeObj = CustomerDemoData.stores.firstWhere(
-              (s) => s.id == liveOrder.vendorId,
-              orElse: () => CustomerDemoData.stores.first,
-            );
+            DemoStore? storeObj;
+            for (final s in CustomerDemoData.stores) {
+              if (s.id == liveOrder.vendorId) {
+                storeObj = s;
+                break;
+              }
+            }
+            storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
+            final storeName = storeObj?.name ?? 'Parsalpanda Store';
+            final storeAddr = storeObj?.address ?? 'Main Bazaar';
             final rLat = liveOrder.riderLat ?? RiderDemoController.instance.liveRiderLat;
             final rLng = liveOrder.riderLng ?? RiderDemoController.instance.liveRiderLng;
             final isOut = liveOrder.status == OrderStatus.outForDelivery;
             final isVendorSelf = liveOrder.deliveryAssignmentType == 'vendor_self';
             final courierName = liveOrder.assignedRiderName ??
                 (isVendorSelf
-                    ? '${storeObj.name} (Vendor Self-Delivery)'
-                    : 'Kamran Khan (Batkhela Rider)');
+                    ? '$storeName (Vendor Self-Delivery)'
+                    : 'Parsalpanda Delivery Partner');
 
             return Container(
               height: MediaQuery.of(context).size.height * 0.80,
@@ -1935,14 +2263,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       padding: const EdgeInsets.all(AppSpacing.md),
                       children: [
                         RouteNavigationPreview(
-                          originTitle: storeObj.name,
-                          originAddress: storeObj.address,
+                          originTitle: storeName,
+                          originAddress: storeAddr,
                           destinationTitle: 'Your Exact Delivery Pin',
                           destinationAddress: liveOrder.deliveryAddress,
                           distanceKm: 2.3,
                           estimatedMinutes: 8,
-                          originLat: 34.6175,
-                          originLng: 71.9712,
+                          originLat: storeObj?.lat ?? 34.6175,
+                          originLng: storeObj?.lng ?? 71.9712,
                           destinationLat: liveOrder.deliveryLat ?? 34.6212,
                           destinationLng: liveOrder.deliveryLng ?? 71.9765,
                           riderLat: rLat,

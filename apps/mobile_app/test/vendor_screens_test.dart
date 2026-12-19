@@ -86,7 +86,7 @@ void main() {
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       expect(find.text('Store Operations & Hub'), findsOneWidget);
-      expect(find.text('Delivery Rider Network'), findsOneWidget);
+      expect(find.text('Rider Hub'), findsOneWidget);
 
       // 5. Switch back to Dashboard Tab
       await tester.tap(find.text('Dashboard'));
@@ -300,7 +300,7 @@ void main() {
       expect(find.text('VERIFIED'), findsOneWidget);
     });
 
-    testWidgets('VendorMoreView allows approving and rejecting rider applications', (tester) async {
+    testWidgets('VendorMoreView shows Smart Rider Hub without vendor-side Approve/Decline buttons', (tester) async {
       tester.view.physicalSize = const Size(1200, 3600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -311,16 +311,15 @@ void main() {
       await tester.pumpWidget(buildTestableWidget(const VendorMoreView()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Delivery Rider Network'), findsOneWidget);
+      expect(find.text('Rider Hub'), findsOneWidget);
+      expect(find.text('Your Assigned Riders'), findsOneWidget);
+      expect(find.text('All & Nearby Riders'), findsOneWidget);
       expect(find.text('Sales & Operational Insights'), findsOneWidget);
       expect(find.text('Top Selling Items Today'), findsOneWidget);
 
-      // If pending riders exist, test approval
-      final approveBtn = find.widgetWithText(ElevatedButton, 'Approve Rider');
-      if (approveBtn.evaluate().isNotEmpty) {
-        await tester.tap(approveBtn.first);
-        await tester.pumpAndSettle();
-      }
+      // Vendors must NOT have Approve/Decline rider buttons (Super Admin-only governance)
+      expect(find.widgetWithText(ElevatedButton, 'Approve Rider'), findsNothing);
+      expect(find.widgetWithText(OutlinedButton, 'Decline'), findsNothing);
     });
 
     testWidgets('Vendor Add Product allows opening image source modal with device and preset options', (tester) async {

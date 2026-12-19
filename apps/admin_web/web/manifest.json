@@ -1,11 +1,11 @@
 {
-    "name": "admin_web",
-    "short_name": "admin_web",
+    "name": "Parsalpanda Super Admin",
+    "short_name": "Parsalpanda",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Parsalpanda Super Admin Control Center",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

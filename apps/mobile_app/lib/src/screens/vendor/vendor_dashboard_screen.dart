@@ -487,7 +487,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  ctrl.store.isOpen ? 'Store Active on Batkhela Marketplace' : 'Store is Closed to Customers',
+                  ctrl.store.isOpen ? 'Store Active on Parsalpanda' : 'Store is Closed to Customers',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -1036,10 +1036,134 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   }
 
   /// Modal Sheet allowing Vendor to assign the order to HIMSELF ("Khud Le Jayein / Self-Delivery")
-  /// OR assign it to a real approved Rider from the Batkhela Rider Network.
+  /// OR assign it to Your Assigned Riders or All & Nearby Approved Parsalpanda Riders.
   void _showDeliveryAssignmentSheet(BuildContext context, MarketplaceOrder order) {
     final ctrl = VendorDemoController.instance;
-    final availableRiders = ctrl.assignableRiders;
+    final yourRiders = ctrl.yourAssignedRiders;
+    final platformRiders = ctrl.allAndNearbyPlatformRiders;
+    final hasAnyRiders = yourRiders.isNotEmpty || platformRiders.isNotEmpty;
+
+    Widget buildRiderTile(
+      BuildContext ctx,
+      DemoRiderApplication rider,
+      String? assigningTargetId,
+      void Function(void Function()) setSheetState, {
+      required bool isOwnStoreRider,
+    }) {
+      final isCurrent = order.assignedRiderId == rider.id;
+      final isThisAssigning = assigningTargetId == rider.id;
+      final distKm = ctrl.distanceFromStoreKm(rider);
+      final isNearby = distKm != null && distKm <= 5.0;
+      final Color statusColor = rider.isOutForDelivery
+          ? const Color(0xFFD97706)
+          : (rider.isOffline ? const Color(0xFF64748B) : AppColors.success);
+      final String statusLabel = rider.isOutForDelivery
+          ? 'Out for Delivery'
+          : (rider.isOffline ? 'Offline' : 'Free');
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: isCurrent ? AppColors.success.withAlpha(18) : const Color(0xFFFAF6F0),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isCurrent
+                ? AppColors.success
+                : (isOwnStoreRider ? AppColors.primary.withAlpha(70) : const Color(0xFFE2E8F0)),
+          ),
+        ),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          leading: CircleAvatar(
+            backgroundColor: statusColor.withAlpha(24),
+            child: Icon(Icons.two_wheeler_rounded, color: statusColor, size: 20),
+          ),
+          title: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                rider.name,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusColor.withAlpha(24),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: statusColor),
+                ),
+              ),
+              if (isNearby)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.indigo.withAlpha(22),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Nearby',
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.indigo),
+                  ),
+                ),
+            ],
+          ),
+          subtitle: Text(
+            [
+              rider.vehicleType,
+              if (rider.phone.isNotEmpty) rider.phone,
+              if (distKm != null) '${distKm.toStringAsFixed(1)} km',
+              if (rider.locationName != null && rider.locationName!.isNotEmpty) rider.locationName!,
+            ].join(' • '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+          ),
+          trailing: ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isCurrent ? AppColors.success : AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: assigningTargetId != null
+                ? null
+                : () async {
+                    setSheetState(() => assigningTargetId = rider.id);
+                    final err = await ctrl.assignOrderToRider(
+                      order.id,
+                      riderId: rider.id,
+                      riderName: rider.name,
+                      riderPhone: rider.phone,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (!context.mounted) return;
+                    _showOrderActionFeedback(
+                      context,
+                      err,
+                      'Order assigned to ${rider.name} successfully!',
+                    );
+                  },
+            child: isThisAssigning
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                  )
+                : Text(
+                    isCurrent ? 'Assigned' : 'Assign',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+          ),
+        ),
+      );
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1080,7 +1204,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Assign to yourself (Vendor Self-Delivery) or dispatch an approved Batkhela Rider.',
+                        'Deliver yourself (Self-Delivery), pick Your Assigned Rider, or assign any Free / Nearby Parsalpanda Rider.',
                         style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
                       ),
                       const SizedBox(height: 16),
@@ -1160,18 +1284,8 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                       ),
 
                       const SizedBox(height: 18),
-                      const Text(
-                        'OR ASSIGN TO APPROVED BATKHELA RIDER:',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF64748B),
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
 
-                      if (availableRiders.isEmpty) ...[
+                      if (!hasAnyRiders) ...[
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(14),
@@ -1197,7 +1311,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                               ),
                               const SizedBox(height: 6),
                               const Text(
-                                'You can broadcast this order to all Batkhela riders (so the first approved rider can claim it) or use Self-Delivery above.',
+                                'You can broadcast this order to all Parsalpanda riders or use Self-Delivery above.',
                                 style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.35),
                               ),
                               const SizedBox(height: 10),
@@ -1217,14 +1331,14 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                                           final err = await ctrl.assignOrderToRider(
                                             order.id,
                                             riderId: 'broadcast',
-                                            riderName: 'Available Batkhela Riders',
+                                            riderName: 'Available Parsalpanda Riders',
                                           );
                                           if (ctx.mounted) Navigator.pop(ctx);
                                           if (!context.mounted) return;
                                           _showOrderActionFeedback(
                                             context,
                                             err,
-                                            'Order broadcast to Available Batkhela Riders successfully!',
+                                            'Order broadcast to Available Parsalpanda Riders successfully!',
                                           );
                                         },
                                   icon: assigningTargetId == 'broadcast'
@@ -1241,73 +1355,49 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                           ),
                         ),
                       ] else ...[
-                        ...availableRiders.map((rider) {
-                          final isCurrent = order.assignedRiderId == rider.id;
-                          final isThisAssigning = assigningTargetId == rider.id;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: isCurrent ? AppColors.success.withAlpha(18) : const Color(0xFFFAF6F0),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isCurrent ? AppColors.success : const Color(0xFFE2E8F0),
-                              ),
+                        if (yourRiders.isNotEmpty) ...[
+                          const Text(
+                            'YOUR ASSIGNED RIDERS',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.primary,
+                              letterSpacing: 0.6,
                             ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: AppColors.primary.withAlpha(20),
-                                child: const Icon(Icons.two_wheeler_rounded, color: AppColors.primary),
-                              ),
-                              title: Text(
-                                rider.name,
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                              ),
-                              subtitle: Text(
-                                rider.phone.isNotEmpty
-                                    ? '${rider.vehicleType} • ${rider.phone}'
-                                    : rider.vehicleType,
-                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-                              ),
-                              trailing: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isCurrent ? AppColors.success : AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                onPressed: assigningTargetId != null
-                                    ? null
-                                    : () async {
-                                        setSheetState(() => assigningTargetId = rider.id);
-                                        final err = await ctrl.assignOrderToRider(
-                                          order.id,
-                                          riderId: rider.id,
-                                          riderName: rider.name,
-                                          riderPhone: rider.phone,
-                                        );
-                                        if (ctx.mounted) Navigator.pop(ctx);
-                                        if (!context.mounted) return;
-                                        _showOrderActionFeedback(
-                                          context,
-                                          err,
-                                          'Order assigned to ${rider.name} successfully!',
-                                        );
-                                      },
-                                child: isThisAssigning
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                      )
-                                    : Text(
-                                        isCurrent ? 'Assigned' : 'Assign',
-                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                      ),
-                              ),
+                          ),
+                          const SizedBox(height: 8),
+                          ...yourRiders.map(
+                            (r) => buildRiderTile(
+                              ctx,
+                              r,
+                              assigningTargetId,
+                              setSheetState,
+                              isOwnStoreRider: true,
                             ),
-                          );
-                        }),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (platformRiders.isNotEmpty) ...[
+                          const Text(
+                            'ALL & NEARBY RIDERS (FREE FIRST)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF64748B),
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ...platformRiders.map(
+                            (r) => buildRiderTile(
+                              ctx,
+                              r,
+                              assigningTargetId,
+                              setSheetState,
+                              isOwnStoreRider: false,
+                            ),
+                          ),
+                        ],
                       ],
                     ],
                   ),

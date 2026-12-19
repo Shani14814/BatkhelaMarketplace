@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart' as core;
 import 'package:marketplace_core/marketplace_core.dart' hide RiderProfile;
@@ -181,6 +182,7 @@ class RiderDemoController extends ChangeNotifier {
   void toggleOnlineStatus(bool online) {
     isOnline = online;
     notifyListeners();
+    unawaited(HostingerApiClient.instance.setRiderOnlineStatus(online));
   }
 
   Future<void> updateRiderGpsAndBroadcast({double? lat, double? lng}) async {
@@ -194,11 +196,19 @@ class RiderDemoController extends ChangeNotifier {
         liveRiderLng = gps.longitude;
       }
     }
+    String? locationName;
+    try {
+      locationName = await HostingerApiClient.instance.reverseGeocode(
+        liveRiderLat,
+        liveRiderLng,
+      );
+    } catch (_) {}
     final active = activeDelivery;
     await HostingerApiClient.instance.updateRiderLocation(
       orderId: active?.orderId,
       riderLat: liveRiderLat,
       riderLng: liveRiderLng,
+      locationName: locationName,
     );
     notifyListeners();
   }

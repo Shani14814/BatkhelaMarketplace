@@ -380,7 +380,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       const SizedBox(height: AppSpacing.md),
 
                       const Text(
-                        'BATKHELA MARKETPLACE',
+                        'PARSALPANDA',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Colors.white,

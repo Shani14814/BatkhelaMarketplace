@@ -245,6 +245,14 @@ class VendorBusinessView extends StatelessWidget {
                       ),
                       const Divider(height: 20, color: Color(0xFFF1F5F9)),
                       _buildInfoTile(
+                        icon: Icons.my_location_rounded,
+                        label: 'Shop GPS Pin & Delivery Radius',
+                        value: (store.lat != null && store.lng != null)
+                            ? '${store.lat!.toStringAsFixed(5)}, ${store.lng!.toStringAsFixed(5)} • ${store.deliveryRadiusKm.toStringAsFixed(1)} km delivery range'
+                            : 'Not pinned yet — tap Edit (top-right) to set GPS so nearby customers can find your shop!',
+                      ),
+                      const Divider(height: 20, color: Color(0xFFF1F5F9)),
+                      _buildInfoTile(
                         icon: Icons.access_time_outlined,
                         label: 'Operating Hours',
                         value: store.operatingHours,
@@ -281,12 +289,12 @@ class VendorBusinessView extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Verified Batkhela Merchant',
+                              'Verified Parsalpanda Merchant',
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.indigo),
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Malakand Division Licensed Food & Commercial Establishment',
+                              'Verified Local Food & Commercial Establishment on Parsalpanda',
                               style: TextStyle(fontSize: 11, color: Colors.black54),
                             ),
                           ],
@@ -335,6 +343,9 @@ class VendorBusinessView extends StatelessWidget {
     final hoursCtrl = TextEditingController(text: store.operatingHours);
     String selectedLogo = store.logoUrl ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80';
     String selectedBanner = store.bannerUrl ?? 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&q=80';
+    double? shopLat = store.lat;
+    double? shopLng = store.lng;
+    double deliveryRadiusKm = store.deliveryRadiusKm;
     Uint8List? localLogoBytes;
     String? localLogoFileName;
     Uint8List? localBannerBytes;
@@ -514,9 +525,30 @@ class VendorBusinessView extends StatelessWidget {
                     TextField(
                       controller: addrCtrl,
                       decoration: InputDecoration(
-                        labelText: 'Store Address in Batkhela',
+                        labelText: 'Store Physical Address',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    GpsLocationPickerCard(
+                      initialLat: shopLat,
+                      initialLng: shopLng,
+                      initialAddress: addrCtrl.text,
+                      initialRadiusKm: deliveryRadiusKm,
+                      showRadiusField: true,
+                      darkTheme: false,
+                      title: 'Shop Real-Time GPS & Delivery Radius',
+                      onLocationChanged: (loc) {
+                        setModalState(() {
+                          shopLat = loc.lat;
+                          shopLng = loc.lng;
+                          deliveryRadiusKm = loc.deliveryRadiusKm;
+                          if (loc.address.trim().isNotEmpty &&
+                              !loc.address.contains(loc.lat.toStringAsFixed(5))) {
+                            addrCtrl.text = loc.address;
+                          }
+                        });
+                      },
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -544,8 +576,8 @@ class VendorBusinessView extends StatelessWidget {
 
                                 String finalLogo = selectedLogo;
                                 String finalBanner = selectedBanner;
+                                setModalState(() => isUploading = true);
                                 if (localLogoBytes != null || localBannerBytes != null) {
-                                  setModalState(() => isUploading = true);
                                   try {
                                     if (localLogoBytes != null) {
                                       finalLogo = await HostingerApiClient.instance.uploadImage(
@@ -574,12 +606,15 @@ class VendorBusinessView extends StatelessWidget {
                                   }
                                 }
 
-                                VendorDemoController.instance.updateStoreProfile(
+                                final saved = await VendorDemoController.instance.updateStoreProfile(
                                   name: name,
                                   category: catCtrl.text.trim(),
                                   phone: phoneCtrl.text.trim(),
                                   address: addrCtrl.text.trim(),
                                   operatingHours: hoursCtrl.text.trim(),
+                                  lat: shopLat,
+                                  lng: shopLng,
+                                  deliveryRadiusKm: deliveryRadiusKm,
                                   logoUrl: finalLogo,
                                   bannerUrl: finalBanner,
                                 );
@@ -589,7 +624,14 @@ class VendorBusinessView extends StatelessWidget {
                                 }
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Store profile updated successfully!')),
+                                    SnackBar(
+                                      backgroundColor: saved ? AppColors.success : AppColors.error,
+                                      content: Text(
+                                        saved
+                                            ? 'Store profile & GPS location saved!'
+                                            : 'Saved locally — server sync failed, please retry.',
+                                      ),
+                                    ),
                                   );
                                 }
                               },

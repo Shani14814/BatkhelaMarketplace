@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'customer_demo_data.dart';
@@ -7,7 +8,7 @@ import 'rider_demo_data.dart';
 /// Rider Application Status
 enum RiderApplicationStatus { pending, approved, rejected }
 
-/// Demo Rider application model for Vendor rider management
+/// Rider model for Vendor Rider Hub & Order Dispatch
 class DemoRiderApplication {
   final String id;
   final String name;
@@ -16,6 +17,13 @@ class DemoRiderApplication {
   final String cnic;
   final double rating;
   final int completedDeliveries;
+  final String assignedStoreId; // 'ALL' or specific store_id
+  final String assignedStoreName;
+  final String availabilityStatus; // 'free', 'out_for_delivery', 'offline'
+  final double? lat;
+  final double? lng;
+  final String? locationName;
+  final String? lastSeenAt;
   RiderApplicationStatus status;
 
   DemoRiderApplication({
@@ -26,8 +34,19 @@ class DemoRiderApplication {
     required this.cnic,
     this.rating = 4.8,
     this.completedDeliveries = 142,
+    this.assignedStoreId = 'ALL',
+    this.assignedStoreName = 'All Vendors',
+    this.availabilityStatus = 'free',
+    this.lat,
+    this.lng,
+    this.locationName,
+    this.lastSeenAt,
     this.status = RiderApplicationStatus.pending,
   });
+
+  bool get isFree => availabilityStatus == 'free';
+  bool get isOutForDelivery => availabilityStatus == 'out_for_delivery';
+  bool get isOffline => availabilityStatus == 'offline';
 }
 
 /// Vendor Store Profile Model
@@ -41,6 +60,9 @@ class VendorStoreProfile {
   String? cnic;
   String? logoUrl;
   String? bannerUrl;
+  double? lat;
+  double? lng;
+  double deliveryRadiusKm;
   bool isOpen;
   bool isVerified;
   String applicationStatus; // 'submitted', 'approved', 'rejected'
@@ -57,6 +79,9 @@ class VendorStoreProfile {
     this.cnic = '15402-9876543-1',
     this.logoUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80',
     this.bannerUrl = 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&q=80',
+    this.lat,
+    this.lng,
+    this.deliveryRadiusKm = 5.0,
     this.isOpen = true,
     this.isVerified = true,
     this.applicationStatus = 'approved',
@@ -117,6 +142,9 @@ class VendorDemoController extends ChangeNotifier {
       store.ownerName = target.ownerName;
       store.logoUrl = target.logoUrl ?? target.imageUrl;
       store.bannerUrl = target.imageUrl;
+      store.lat = target.lat;
+      store.lng = target.lng;
+      store.deliveryRadiusKm = target.deliveryRadiusKm;
       store.isOpen = target.isOpen;
       store.rating = target.rating;
       store.reviewCount = target.reviewCount;
@@ -174,6 +202,9 @@ class VendorDemoController extends ChangeNotifier {
     required String phone,
     required String address,
     required String cnic,
+    double? lat,
+    double? lng,
+    double deliveryRadiusKm = 5.0,
     String? logoUrl,
     String? bannerUrl,
     String operatingHours = '10:00 AM – 10:00 PM',
@@ -184,6 +215,9 @@ class VendorDemoController extends ChangeNotifier {
     store.phone = phone;
     store.address = address;
     store.cnic = cnic;
+    store.lat = lat;
+    store.lng = lng;
+    store.deliveryRadiusKm = deliveryRadiusKm.clamp(1.0, 50.0).toDouble();
     if (logoUrl != null) store.logoUrl = logoUrl;
     if (bannerUrl != null) store.bannerUrl = bannerUrl;
     store.operatingHours = operatingHours;
@@ -216,24 +250,33 @@ class VendorDemoController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateStoreProfile({
+  Future<bool> updateStoreProfile({
     required String name,
     required String category,
     required String phone,
     required String address,
     required String operatingHours,
+    double? lat,
+    double? lng,
+    double? deliveryRadiusKm,
     String? logoUrl,
     String? bannerUrl,
-  }) {
+  }) async {
     store.name = name;
     store.category = category;
     store.phone = phone;
     store.address = address;
     store.operatingHours = operatingHours;
+    if (lat != null) store.lat = lat;
+    if (lng != null) store.lng = lng;
+    if (deliveryRadiusKm != null) {
+      store.deliveryRadiusKm = deliveryRadiusKm.clamp(1.0, 50.0).toDouble();
+    }
     if (logoUrl != null) store.logoUrl = logoUrl;
     if (bannerUrl != null) store.bannerUrl = bannerUrl;
-    _syncWithCustomerCatalog();
+    final ok = await _syncWithCustomerCatalog();
     notifyListeners();
+    return ok;
   }
 
   // Live Orders
@@ -427,6 +470,72 @@ class VendorDemoController extends ChangeNotifier {
         .toList();
   }
 
+  /// Haversine distance in km between this store's GPS pin and a rider's last telemetry
+  double? distanceFromStoreKm(DemoRiderApplication rider) {
+    final sLat = store.lat;
+    final sLng = store.lng;
+    final rLat = rider.lat;
+    final rLng = rider.lng;
+    if (sLat == null || sLng == null || rLat == null || rLng == null) {
+      return null;
+    }
+    const earthRadiusKm = 6371.0;
+    final dLat = (rLat - sLat) * (math.pi / 180.0);
+    final dLng = (rLng - sLng) * (math.pi / 180.0);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(sLat * (math.pi / 180.0)) *
+            math.cos(rLat * (math.pi / 180.0)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return double.parse((earthRadiusKm * c).toStringAsFixed(1));
+  }
+
+  int _compareRidersByPriority(DemoRiderApplication a, DemoRiderApplication b) {
+    int statusRank(String s) {
+      if (s == 'free') return 0;
+      if (s == 'out_for_delivery') return 1;
+      return 2;
+    }
+
+    final dA = distanceFromStoreKm(a);
+    final dB = distanceFromStoreKm(b);
+    final nearA = dA != null && dA <= 5.0 ? 0 : 1;
+    final nearB = dB != null && dB <= 5.0 ? 0 : 1;
+
+    final rankA = statusRank(a.availabilityStatus);
+    final rankB = statusRank(b.availabilityStatus);
+    // Prioritize Free + Nearby first
+    if ((rankA == 0 && nearA == 0) != (rankB == 0 && nearB == 0)) {
+      return (rankA == 0 && nearA == 0) ? -1 : 1;
+    }
+    if (rankA != rankB) return rankA.compareTo(rankB);
+    if (dA != null && dB != null) return dA.compareTo(dB);
+    if (dA != null) return -1;
+    if (dB != null) return 1;
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  }
+
+  /// Section 1 of Vendor Rider Hub: Riders explicitly assigned to THIS store by Super Admin
+  List<DemoRiderApplication> get yourAssignedRiders {
+    final storeId = _resolveEffectiveStoreId();
+    final list = assignableRiders
+        .where((r) => r.assignedStoreId == storeId)
+        .toList()
+      ..sort(_compareRidersByPriority);
+    return list;
+  }
+
+  /// Section 2 of Vendor Rider Hub: All other Super Admin-approved platform riders (Nearby + Free first)
+  List<DemoRiderApplication> get allAndNearbyPlatformRiders {
+    final storeId = _resolveEffectiveStoreId();
+    final list = assignableRiders
+        .where((r) => r.assignedStoreId != storeId)
+        .toList()
+      ..sort(_compareRidersByPriority);
+    return list;
+  }
+
   /// Syncs real approved riders returned by action=state for authenticated Vendors
   void applySyncedRiders(List<dynamic> rawRiders) {
     _hasSyncedLiveRiders = true;
@@ -436,22 +545,39 @@ class VendorDemoController extends ChangeNotifier {
       final map = Map<String, dynamic>.from(item);
       final id = (map['id'] ?? '').toString().trim();
       if (id.isEmpty) continue;
-      final name = (map['full_name'] ?? map['name'] ?? 'Batkhela Rider').toString().trim();
+      final name = (map['full_name'] ?? map['name'] ?? 'Parsalpanda Rider').toString().trim();
       final phone = (map['phone'] ?? '').toString().trim();
       final vehicleType = (map['vehicle_type'] ?? 'Motorcycle').toString().trim();
       final vehicleModel = (map['vehicle_model'] ?? '').toString().trim();
       final vehicleLabel = vehicleModel.isNotEmpty && !vehicleType.contains(vehicleModel)
           ? '$vehicleType • $vehicleModel'
           : vehicleType;
+      final assignedId = (map['assigned_store_id'] ?? 'ALL').toString().trim();
+      final assignedName = (map['assigned_store_name'] ?? (assignedId == 'ALL' ? 'All Vendors' : 'Assigned Vendor'))
+          .toString()
+          .trim();
+      final avail = (map['availability_status'] ?? 'free').toString().trim().toLowerCase();
+      final rLat = (map['lat'] as num?)?.toDouble();
+      final rLng = (map['lng'] as num?)?.toDouble();
+      final locName = (map['location_name'] ?? map['area'])?.toString().trim();
+      final lastSeen = map['last_seen_at']?.toString().trim();
+
       parsed.add(
         DemoRiderApplication(
           id: id,
-          name: name.isNotEmpty ? name : 'Batkhela Rider',
+          name: name.isNotEmpty ? name : 'Parsalpanda Rider',
           phone: phone,
           vehicleType: vehicleLabel,
           cnic: '',
           rating: 4.9,
           completedDeliveries: 0,
+          assignedStoreId: assignedId.isNotEmpty ? assignedId : 'ALL',
+          assignedStoreName: assignedName.isNotEmpty ? assignedName : 'All Vendors',
+          availabilityStatus: avail.isNotEmpty ? avail : 'free',
+          lat: rLat,
+          lng: rLng,
+          locationName: (locName != null && locName.isNotEmpty) ? locName : null,
+          lastSeenAt: (lastSeen != null && lastSeen.isNotEmpty) ? lastSeen : null,
           status: RiderApplicationStatus.approved,
         ),
       );
@@ -954,14 +1080,20 @@ class VendorDemoController extends ChangeNotifier {
         ownerName: store.ownerName ?? oldStore.ownerName,
         phone: store.phone,
         operatingHours: store.operatingHours,
+        lat: store.lat ?? oldStore.lat,
+        lng: store.lng ?? oldStore.lng,
+        deliveryRadiusKm: store.deliveryRadiusKm,
+        distanceKm: oldStore.distanceKm,
         products: List<Product>.from(products),
       );
     }
   }
 
-  void _syncWithCustomerCatalog() {
+  Future<bool> _syncWithCustomerCatalog() async {
+    final effectiveStoreId = _resolveEffectiveStoreId();
     // Synchronize active store in Customer Demo Data with current Vendor state
-    final idx = CustomerDemoData.stores.indexWhere((s) => s.id == activeStoreId);
+    final idx = CustomerDemoData.stores.indexWhere((s) => s.id == effectiveStoreId);
+    Map<String, dynamic> payload;
     if (idx != -1) {
       final oldStore = CustomerDemoData.stores[idx];
       CustomerDemoData.stores[idx] = DemoStore(
@@ -982,15 +1114,34 @@ class VendorDemoController extends ChangeNotifier {
         ownerName: store.ownerName ?? oldStore.ownerName,
         phone: store.phone,
         operatingHours: store.operatingHours,
+        lat: store.lat ?? oldStore.lat,
+        lng: store.lng ?? oldStore.lng,
+        deliveryRadiusKm: store.deliveryRadiusKm,
+        distanceKm: oldStore.distanceKm,
         products: List<Product>.from(products),
       );
-      HostingerApiClient.instance.saveStore(
-        CustomerDemoData.stores[idx].toJson(sortOrder: idx),
-      );
+      payload = CustomerDemoData.stores[idx].toJson(sortOrder: idx);
+    } else {
+      payload = {
+        'id': effectiveStoreId,
+        'name': store.name,
+        'category_name': store.category,
+        'owner_name': store.ownerName ?? 'Merchant',
+        'phone': store.phone,
+        'address': store.address,
+        'operating_hours': store.operatingHours,
+        'is_open': store.isOpen,
+        if (store.logoUrl != null) 'logo_url': store.logoUrl,
+        if (store.bannerUrl != null) 'image_url': store.bannerUrl,
+        if (store.lat != null) 'lat': store.lat,
+        if (store.lng != null) 'lng': store.lng,
+        'delivery_radius_km': store.deliveryRadiusKm,
+      };
     }
+    return HostingerApiClient.instance.saveStore(payload);
   }
 
-  // Rider Applications Network
+  // Super Admin-Approved Rider Fleet (Demo Fallback Only)
   final List<DemoRiderApplication> riderApplications = [
     DemoRiderApplication(
       id: 'rider-01',
@@ -1000,6 +1151,12 @@ class VendorDemoController extends ChangeNotifier {
       cnic: '15402-1234567-1',
       rating: 4.9,
       completedDeliveries: 280,
+      assignedStoreId: 'store-1',
+      assignedStoreName: 'Khyber Shinwari Tikka & Karahi',
+      availabilityStatus: 'free',
+      lat: 34.6194,
+      lng: 71.9735,
+      locationName: 'Main Bazaar, Batkhela',
       status: RiderApplicationStatus.approved,
     ),
     DemoRiderApplication(
@@ -1010,6 +1167,12 @@ class VendorDemoController extends ChangeNotifier {
       cnic: '15402-9876543-3',
       rating: 4.8,
       completedDeliveries: 95,
+      assignedStoreId: 'ALL',
+      assignedStoreName: 'All Vendors',
+      availabilityStatus: 'free',
+      lat: 34.6210,
+      lng: 71.9752,
+      locationName: 'College Road, Batkhela',
       status: RiderApplicationStatus.approved,
     ),
     DemoRiderApplication(
@@ -1020,17 +1183,13 @@ class VendorDemoController extends ChangeNotifier {
       cnic: '15402-5544332-9',
       rating: 4.7,
       completedDeliveries: 34,
-      status: RiderApplicationStatus.pending,
-    ),
-    DemoRiderApplication(
-      id: 'rider-04',
-      name: 'Bilal Khan Batkhela',
-      phone: '+92 312 4433221',
-      vehicleType: 'Honda CD 70cc',
-      cnic: '15402-8877665-5',
-      rating: 4.9,
-      completedDeliveries: 62,
-      status: RiderApplicationStatus.pending,
+      assignedStoreId: 'ALL',
+      assignedStoreName: 'All Vendors',
+      availabilityStatus: 'out_for_delivery',
+      lat: 34.6260,
+      lng: 71.9790,
+      locationName: 'Hospital Road, Batkhela',
+      status: RiderApplicationStatus.approved,
     ),
   ];
 

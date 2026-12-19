@@ -1,4 +1,4 @@
-/// Consistent Spacing System for Batkhela Marketplace
+/// Consistent Spacing System for Parsalpanda
 class AppSpacing {
   static const double xxs = 2.0;
   static const double xs = 4.0;

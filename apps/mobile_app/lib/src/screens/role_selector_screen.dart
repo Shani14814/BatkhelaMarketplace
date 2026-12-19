@@ -46,7 +46,7 @@ class RoleSelectorScreen extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.lg),
               const Text(
-                'BATKHELA MARKETPLACE',
+                'PARSALPANDA',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 22,

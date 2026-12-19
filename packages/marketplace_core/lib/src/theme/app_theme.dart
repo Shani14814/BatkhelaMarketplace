@@ -4,7 +4,7 @@ import 'app_typography.dart';
 import 'app_radius.dart';
 import 'app_spacing.dart';
 
-/// Centralized Google Stitch Theme Configuration for Batkhela Marketplace
+/// Centralized Google Stitch Theme Configuration for Parsalpanda
 class AppTheme {
   // Aliases for backwards compatibility
   static const Color primaryGreen = AppColors.primary;

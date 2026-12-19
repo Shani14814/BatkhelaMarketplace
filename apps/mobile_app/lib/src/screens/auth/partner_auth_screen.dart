@@ -50,6 +50,9 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
   final _storeAddressCtrl = TextEditingController();
   final _prepTimeCtrl = TextEditingController(text: '20-30 min');
   String _selectedCategory = 'Restaurants & BBQ';
+  double? _shopLat;
+  double? _shopLng;
+  double _deliveryRadiusKm = 5.0;
 
   // Rider-specific controllers
   final _vehicleModelCtrl = TextEditingController(text: 'Honda CG 125');
@@ -206,6 +209,9 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
         'store_category': _selectedCategory,
         'store_address': _storeAddressCtrl.text.trim(),
         'prep_time': _prepTimeCtrl.text.trim(),
+        if (_shopLat != null) 'lat': _shopLat,
+        if (_shopLng != null) 'lng': _shopLng,
+        'delivery_radius_km': _deliveryRadiusKm,
       } else ...{
         'vehicle_type': _selectedVehicleType,
         'vehicle_model': _vehicleModelCtrl.text.trim(),
@@ -231,6 +237,9 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
           phone: formattedPhone,
           address: _storeAddressCtrl.text.trim(),
           cnic: _cnicCtrl.text.trim(),
+          lat: _shopLat,
+          lng: _shopLng,
+          deliveryRadiusKm: _deliveryRadiusKm,
           operatingHours: '10:00 AM – 11:00 PM (Daily)',
         );
       } else {
@@ -806,6 +815,27 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
           icon: Icons.location_on_outlined,
         ),
         validator: (v) => (v == null || v.trim().isEmpty) ? 'Store address is required' : null,
+      ),
+      const SizedBox(height: 14),
+      GpsLocationPickerCard(
+        initialLat: _shopLat,
+        initialLng: _shopLng,
+        initialAddress: _storeAddressCtrl.text,
+        initialRadiusKm: _deliveryRadiusKm,
+        showRadiusField: true,
+        darkTheme: true,
+        title: 'Pin Shop GPS Location & Delivery Radius',
+        onLocationChanged: (loc) {
+          setState(() {
+            _shopLat = loc.lat;
+            _shopLng = loc.lng;
+            _deliveryRadiusKm = loc.deliveryRadiusKm;
+            if (loc.address.trim().isNotEmpty &&
+                !loc.address.contains(loc.lat.toStringAsFixed(5))) {
+              _storeAddressCtrl.text = loc.address;
+            }
+          });
+        },
       ),
     ];
   }

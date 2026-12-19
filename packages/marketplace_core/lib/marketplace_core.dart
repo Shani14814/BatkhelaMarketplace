@@ -88,3 +88,4 @@ export 'src/components/marketplace_bottom_nav.dart';
 export 'src/components/kpi_card.dart';
 export 'src/components/vendor_quick_action_button.dart';
 export 'src/components/marketplace_product_image.dart';
+export 'src/components/gps_location_picker_card.dart';

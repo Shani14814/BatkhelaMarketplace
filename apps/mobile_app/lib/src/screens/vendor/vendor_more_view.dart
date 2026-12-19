@@ -48,12 +48,9 @@ class VendorMoreView extends StatelessWidget {
   }
 
   Widget _buildRiderManagementSection(BuildContext context, VendorDemoController ctrl) {
-    final pendingRiders = ctrl.riderApplications
-        .where((r) => r.status == RiderApplicationStatus.pending)
-        .toList();
-    final approvedRiders = ctrl.riderApplications
-        .where((r) => r.status == RiderApplicationStatus.approved)
-        .toList();
+    final yourRiders = ctrl.yourAssignedRiders;
+    final platformRiders = ctrl.allAndNearbyPlatformRiders;
+    final totalActive = yourRiders.length + platformRiders.length;
 
     return Card(
       elevation: 0,
@@ -77,7 +74,7 @@ class VendorMoreView extends StatelessWidget {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Delivery Rider Network',
+                          'Rider Hub',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -93,7 +90,7 @@ class VendorMoreView extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${approvedRiders.length} Active',
+                    '$totalActive Approved',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 12,
@@ -103,61 +100,120 @@ class VendorMoreView extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             const Text(
-              'Batkhela delivery riders connected to your store for prompt order fulfillment.',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+              'Live Super Admin-verified Parsalpanda riders ready for order dispatch. Rider approvals are governed centrally by Super Admin.',
+              style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.3),
             ),
             const Divider(height: 24, color: Color(0xFFF1F5F9)),
 
-            // Pending Applications
-            if (pendingRiders.isNotEmpty) ...[
-              Row(
-                children: [
-                  const Flexible(
-                    child: Text(
-                      'Pending Rider Requests',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.coral),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+            // Section 1: Your Assigned Riders
+            Row(
+              children: [
+                const Icon(Icons.verified_user_rounded, size: 16, color: AppColors.primary),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text(
+                    'Your Assigned Riders',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF0F172A)),
                   ),
-                  const SizedBox(width: 6),
-                  CircleAvatar(
-                    radius: 10,
-                    backgroundColor: AppColors.coral,
-                    child: Text(
-                      '${pendingRiders.length}',
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ...pendingRiders.map((rider) => _buildPendingRiderCard(context, rider)),
-              const SizedBox(height: 12),
-            ],
-
-            // Approved Active Riders
-            const Text(
-              'Approved Delivery Partners',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                Text(
+                  '${yourRiders.length}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
-            ...approvedRiders.map((rider) => _buildApprovedRiderTile(rider)),
+            if (yourRiders.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Text(
+                  'No dedicated store riders assigned yet. You can dispatch any Free or Nearby platform rider below.',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                ),
+              )
+            else
+              ...yourRiders.map((rider) => _buildRiderHubCard(ctrl, rider, isOwnStoreRider: true)),
+
+            const SizedBox(height: 16),
+
+            // Section 2: All & Nearby Riders
+            Row(
+              children: [
+                const Icon(Icons.radar_rounded, size: 16, color: AppColors.indigo),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text(
+                    'All & Nearby Riders',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF0F172A)),
+                  ),
+                ),
+                Text(
+                  '${platformRiders.length}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.indigo),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (platformRiders.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Text(
+                  'No other approved platform riders online right now.',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                ),
+              )
+            else
+              ...platformRiders.map((rider) => _buildRiderHubCard(ctrl, rider, isOwnStoreRider: false)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildPendingRiderCard(BuildContext context, DemoRiderApplication rider) {
+  Widget _buildRiderHubCard(
+    VendorDemoController ctrl,
+    DemoRiderApplication rider, {
+    required bool isOwnStoreRider,
+  }) {
+    final distKm = ctrl.distanceFromStoreKm(rider);
+    final isNearby = distKm != null && distKm <= 5.0;
+
+    final Color statusColor;
+    final String statusLabel;
+    if (rider.isOutForDelivery) {
+      statusColor = const Color(0xFFD97706);
+      statusLabel = 'Out for Delivery';
+    } else if (rider.isOffline) {
+      statusColor = const Color(0xFF64748B);
+      statusLabel = 'Offline';
+    } else {
+      statusColor = AppColors.success;
+      statusLabel = 'Free';
+    }
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.backgroundLight,
+        color: isOwnStoreRider ? AppColors.primary.withAlpha(10) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.coral.withAlpha(50)),
+        border: Border.all(
+          color: isOwnStoreRider ? AppColors.primary.withAlpha(55) : const Color(0xFFE2E8F0),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,92 +221,107 @@ class VendorMoreView extends StatelessWidget {
           Row(
             children: [
               CircleAvatar(
-                backgroundColor: AppColors.coral.withAlpha(30),
-                child: const Icon(Icons.person, color: AppColors.coral, size: 20),
+                radius: 18,
+                backgroundColor: statusColor.withAlpha(28),
+                child: Icon(Icons.two_wheeler_rounded, color: statusColor, size: 18),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(rider.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    Text('${rider.vehicleType} • CNIC: ${rider.cnic}', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          rider.name,
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                        ),
+                        if (isOwnStoreRider)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withAlpha(24),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Your Store Rider',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        if (isNearby)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.indigo.withAlpha(22),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Nearby',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.indigo,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      rider.phone.isNotEmpty
+                          ? '${rider.vehicleType} • ${rider.phone}'
+                          : rider.vehicleType,
+                      style: TextStyle(color: Colors.grey.shade700, fontSize: 11.5),
+                    ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  side: const BorderSide(color: AppColors.error),
-                  visualDensity: VisualDensity.compact,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withAlpha(24),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: statusColor.withAlpha(90)),
                 ),
-                onPressed: () {
-                  VendorDemoController.instance.rejectRider(rider.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Application from ${rider.name} rejected.')),
-                  );
-                },
-                child: const Text('Decline'),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                onPressed: () {
-                  VendorDemoController.instance.approveRider(rider.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Rider ${rider.name} approved for deliveries!')),
-                  );
-                },
-                child: const Text('Approve Rider'),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildApprovedRiderTile(DemoRiderApplication rider) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Row(
-        children: [
-          const Icon(Icons.check_circle, color: AppColors.primary, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          if (rider.locationName != null || distKm != null) ...[
+            const SizedBox(height: 8),
+            Row(
               children: [
-                Text(rider.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                Text('${rider.vehicleType} • ${rider.completedDeliveries} deliveries completed',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
+                const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF64748B)),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    [
+                      if (rider.locationName != null && rider.locationName!.isNotEmpty)
+                        rider.locationName!,
+                      if (distKm != null) '${distKm.toStringAsFixed(1)} km from shop',
+                    ].join(' • '),
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF475569), fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
-          ),
-          Row(
-            children: [
-              const Icon(Icons.star_rounded, size: 16, color: AppColors.warning),
-              const SizedBox(width: 2),
-              Text(
-                '${rider.rating}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-              ),
-            ],
-          ),
+          ],
         ],
       ),
     );
@@ -416,12 +487,12 @@ class VendorMoreView extends StatelessWidget {
         children: [
           ListTile(
             leading: const Icon(Icons.support_agent, color: AppColors.primary),
-            title: const Text('Batkhela Merchant Helpline', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-            subtitle: const Text('Direct phone support for market vendors', style: TextStyle(fontSize: 12)),
+            title: const Text('Parsalpanda Merchant Helpline', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            subtitle: const Text('Direct phone support for Parsalpanda vendors', style: TextStyle(fontSize: 12)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Dialing Batkhela Merchant Support (+92 932 410000)...')),
+                const SnackBar(content: Text('Dialing Parsalpanda Merchant Support (+92 932 410000)...')),
               );
             },
           ),

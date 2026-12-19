@@ -24,7 +24,22 @@ class LiveRoadRouteResult {
   });
 }
 
-/// Live Hostinger MySQL + PHP REST API Client & Real-Time Geo Engine for Batkhela Marketplace
+/// Location Search Result from OpenStreetMap Nominatim
+class LocationSearchResult {
+  final String displayName;
+  final String shortName;
+  final double lat;
+  final double lng;
+
+  const LocationSearchResult({
+    required this.displayName,
+    required this.shortName,
+    required this.lat,
+    required this.lng,
+  });
+}
+
+/// Live Hostinger MySQL + PHP REST API Client & Real-Time Geo Engine for Parsalpanda
 class HostingerApiClient {
   static final HostingerApiClient instance = HostingerApiClient._();
   HostingerApiClient._();
@@ -36,6 +51,9 @@ class HostingerApiClient {
   static const MethodChannel _locationChannel = MethodChannel('batkhela/location');
   static const String _prefTokenKey = 'btk_auth_jwt_token';
   static const String _prefProfileKey = 'btk_auth_user_profile';
+  static const String _prefCustLatKey = 'btk_customer_lat';
+  static const String _prefCustLngKey = 'btk_customer_lng';
+  static const String _prefCustAddrKey = 'btk_customer_address';
 
   String? _authToken;
   String? _adminToken;
@@ -184,12 +202,19 @@ class HostingerApiClient {
 
   Uri _buildUri(String action) => Uri.parse('$apiUrl?action=$action&_t=${DateTime.now().millisecondsSinceEpoch}');
 
-  /// Fetch role-filtered marketplace state from Hostinger MySQL
-  Future<Map<String, dynamic>?> fetchState() async {
+  /// Fetch role-filtered marketplace state from Hostinger MySQL (with optional Haversine nearby filtering)
+  Future<Map<String, dynamic>?> fetchState({
+    double? customerLat,
+    double? customerLng,
+  }) async {
     if (isTestEnvironment) return null;
     try {
+      var url = '$apiUrl?action=state&_t=${DateTime.now().millisecondsSinceEpoch}';
+      if (customerLat != null && customerLng != null) {
+        url += '&customer_lat=${customerLat.toStringAsFixed(6)}&customer_lng=${customerLng.toStringAsFixed(6)}';
+      }
       final response = await http
-          .get(_buildUri('state'), headers: _buildAuthHeaders(json: false))
+          .get(Uri.parse(url), headers: _buildAuthHeaders(json: false))
           .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -199,6 +224,40 @@ class HostingerApiClient {
       }
     } catch (e) {
       debugPrint('HostingerApiClient.fetchState error: $e');
+    }
+    return null;
+  }
+
+  /// Persist customer's resolved GPS or searched delivery location locally
+  Future<void> saveCustomerLocation({
+    required double lat,
+    required double lng,
+    required String address,
+  }) async {
+    if (isTestEnvironment && !allowPersistenceInTests) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefCustLatKey, lat);
+      await prefs.setDouble(_prefCustLngKey, lng);
+      await prefs.setString(_prefCustAddrKey, address);
+    } catch (e) {
+      debugPrint('HostingerApiClient.saveCustomerLocation skipped: $e');
+    }
+  }
+
+  /// Load customer's previously saved GPS/selected delivery location
+  Future<({double lat, double lng, String address})?> loadSavedCustomerLocation() async {
+    if (isTestEnvironment && !allowPersistenceInTests) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lat = prefs.getDouble(_prefCustLatKey);
+      final lng = prefs.getDouble(_prefCustLngKey);
+      final addr = prefs.getString(_prefCustAddrKey);
+      if (lat != null && lng != null && addr != null && addr.trim().isNotEmpty) {
+        return (lat: lat, lng: lng, address: addr.trim());
+      }
+    } catch (e) {
+      debugPrint('HostingerApiClient.loadSavedCustomerLocation skipped: $e');
     }
     return null;
   }
@@ -513,6 +572,7 @@ class HostingerApiClient {
     required double riderLat,
     required double riderLng,
     double riderHeading = 0.0,
+    String? locationName,
   }) async {
     if (isTestEnvironment) return false;
     try {
@@ -525,12 +585,32 @@ class HostingerApiClient {
               'rider_lat': riderLat,
               'rider_lng': riderLng,
               'rider_heading': riderHeading,
+              if (locationName != null && locationName.trim().isNotEmpty)
+                'location_name': locationName.trim(),
             }),
           )
           .timeout(const Duration(seconds: 6));
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('HostingerApiClient.updateRiderLocation error: $e');
+      return false;
+    }
+  }
+
+  /// Toggle authenticated Rider online/offline status in MySQL
+  Future<bool> setRiderOnlineStatus(bool isOnline) async {
+    if (isTestEnvironment) return true;
+    try {
+      final response = await http
+          .post(
+            _buildUri('rider_set_online_status'),
+            headers: _buildAuthHeaders(json: true),
+            body: jsonEncode({'is_online': isOnline}),
+          )
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('HostingerApiClient.setRiderOnlineStatus error: $e');
       return false;
     }
   }
@@ -609,7 +689,7 @@ class HostingerApiClient {
       );
       final resp = await http.get(
         uri,
-        headers: {'User-Agent': 'BatkhelaMarketplaceApp/1.0'},
+        headers: {'User-Agent': 'ParsalpandaApp/1.0'},
       ).timeout(const Duration(seconds: 5));
 
       if (resp.statusCode == 200) {
@@ -632,7 +712,67 @@ class HostingerApiClient {
     } catch (e) {
       debugPrint('HostingerApiClient.reverseGeocode error: $e');
     }
-    return 'Main Bazaar Road, Batkhela';
+    return '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+  }
+
+  /// Search cities/areas via OpenStreetMap Nominatim (free, zero API key required)
+  Future<List<LocationSearchResult>> searchLocations(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 2) return const [];
+    if (isTestEnvironment) {
+      return [
+        LocationSearchResult(
+          displayName: '$trimmed, Khyber Pakhtunkhwa, Pakistan',
+          shortName: '$trimmed, KP',
+          lat: 34.6186,
+          lng: 71.9723,
+        ),
+      ];
+    }
+    try {
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+        'format': 'jsonv2',
+        'q': trimmed,
+        'limit': '6',
+        'countrycodes': 'pk',
+        'accept-language': 'en',
+      });
+      final resp = await http.get(
+        uri,
+        headers: {'User-Agent': 'ParsalpandaApp/1.0'},
+      ).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is List) {
+          final results = <LocationSearchResult>[];
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final lat = double.tryParse(item['lat']?.toString() ?? '');
+            final lng = double.tryParse(item['lon']?.toString() ?? '');
+            final full = item['display_name']?.toString().trim() ?? '';
+            if (lat == null || lng == null || full.isEmpty) continue;
+            final parts = full
+                .split(',')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty && !RegExp(r'^\d{4,6}$').hasMatch(s))
+                .take(3)
+                .toList();
+            results.add(
+              LocationSearchResult(
+                displayName: full,
+                shortName: parts.isNotEmpty ? parts.join(', ') : full,
+                lat: lat,
+                lng: lng,
+              ),
+            );
+          }
+          return results;
+        }
+      }
+    } catch (e) {
+      debugPrint('HostingerApiClient.searchLocations error: $e');
+    }
+    return const [];
   }
 
   /// Fetch real road-following route polyline, distance (KM), and ETA (minutes) via OSRM
@@ -734,7 +874,7 @@ class HostingerApiClient {
           'code': 'INVALID_EMAIL',
         };
       }
-      final waMsg = 'Verify my Batkhela Marketplace login for $phone. Code: 123456';
+      final waMsg = 'Verify my Parsalpanda login for $phone. Code: 123456';
       final waVerifyUrl = 'https://wa.me/923451234567?text=${Uri.encodeComponent(waMsg)}';
       return {
         'ok': true,
@@ -1148,11 +1288,13 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Update user approval status in admin (Protected action — sends both userId & storeId for atomic sync)
+  /// Update user approval status in admin (Protected action — supports atomic sync & rider vendor assignment)
   Future<bool> updateUserStatus(
     String userId,
     String status, {
     String? storeId,
+    String? assignedStoreId,
+    String? assignedStoreName,
   }) async {
     if (isTestEnvironment) return true;
     try {
@@ -1165,6 +1307,10 @@ class HostingerApiClient {
               if (userId.isNotEmpty) 'user_id': userId,
               if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
               'status': status,
+              if (assignedStoreId != null && assignedStoreId.isNotEmpty)
+                'assigned_store_id': assignedStoreId,
+              if (assignedStoreName != null && assignedStoreName.isNotEmpty)
+                'assigned_store_name': assignedStoreName,
             }),
           )
           .timeout(const Duration(seconds: 8));
@@ -1175,6 +1321,37 @@ class HostingerApiClient {
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('HostingerApiClient.updateUserStatus error: $e');
+      return false;
+    }
+  }
+
+  /// Super Admin: assign or reassign a rider to "ALL" (platform pool) or a specific store
+  Future<bool> assignRiderToVendor({
+    required String riderId,
+    required String assignedStoreId,
+    String? assignedStoreName,
+  }) async {
+    if (isTestEnvironment) return true;
+    try {
+      final response = await http
+          .post(
+            _buildUri('admin_assign_rider_vendor'),
+            headers: _buildAdminHeaders(json: true),
+            body: jsonEncode({
+              'rider_id': riderId,
+              'assigned_store_id': assignedStoreId,
+              if (assignedStoreName != null && assignedStoreName.isNotEmpty)
+                'assigned_store_name': assignedStoreName,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 401) {
+        _adminToken = null;
+        return false;
+      }
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('HostingerApiClient.assignRiderToVendor error: $e');
       return false;
     }
   }

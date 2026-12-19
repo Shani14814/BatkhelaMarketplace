@@ -14,8 +14,8 @@ class AppLocalizationFoundation {
   static const Map<String, Map<String, String>> translations = {
     'en': {
       // Brand & Auth / OTP
-      'brand_title': 'BATKHELA MARKETPLACE',
-      'login_subtitle': 'Shop local Batkhela bazaar & restaurants',
+      'brand_title': 'PARSALPANDA',
+      'login_subtitle': 'Shop local restaurants, groceries & essentials near you',
       'phone_label': 'Phone Number',
       'email_optional_label': 'Email Address (Optional)',
       'email_required_label': 'Email Address (Required for Email OTP)',
@@ -51,7 +51,7 @@ class AppLocalizationFoundation {
 
       // Customer Home & Actions
       'home_popular_picks': 'Popular Picks',
-      'home_popular_stores': 'Popular Stores in Batkhela',
+      'home_popular_stores': 'Nearby Stores on Parsalpanda',
       'home_see_all': 'See All →',
       'home_track_live_rider': 'Track Live Rider & Route',
       'home_detect_gps': 'Detect My Real Exact GPS Location',
@@ -60,7 +60,7 @@ class AppLocalizationFoundation {
       'cart_empty_title': 'Your Cart is Empty',
       'cart_empty_subtitle':
           'Browse Batkhela restaurants, grocery stores & pharmacies to add items to your cart.',
-      'cart_explore_btn': 'Explore Batkhela Marketplace',
+      'cart_explore_btn': 'Explore Parsalpanda',
       'cart_title': 'Your Cart ({count})',
       'cart_shop': 'Shop: {shop}',
       'cart_clear': 'Clear',
@@ -101,7 +101,7 @@ class AppLocalizationFoundation {
     },
     'ur': {
       // Brand & Auth / OTP
-      'brand_title': 'بٹ خیلہ مارکیٹ پلیس',
+      'brand_title': 'پارسل پانڈا',
       'login_subtitle': 'مقامی بٹ خیلہ بازار اور ریسٹورنٹس سے خریداری کریں',
       'phone_label': 'فون نمبر',
       'email_optional_label': 'ای میل ایڈریس (اختیاری)',

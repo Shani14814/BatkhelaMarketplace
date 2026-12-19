@@ -39,7 +39,7 @@ import 'location/rider_location_tracker.dart';
 import 'notification/push_notification_adapter.dart';
 import 'notification/notification_controller.dart';
 
-/// Centralized Data Hub & Repository Registry for Batkhela Marketplace
+/// Centralized Data Hub & Repository Registry for Parsalpanda
 class MarketplaceDataService {
   static final MarketplaceDataService instance = MarketplaceDataService._internal();
   MarketplaceDataService._internal() {

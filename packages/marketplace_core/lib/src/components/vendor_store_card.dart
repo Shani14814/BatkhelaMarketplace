@@ -15,6 +15,7 @@ class VendorStoreCard extends StatelessWidget {
   final int? reviewCount;
   final String deliveryTime;
   final String? deliveryFee;
+  final String? distanceBadge;
   final List<String>? badges;
   final bool isClosed;
   final VoidCallback? onTap;
@@ -29,6 +30,7 @@ class VendorStoreCard extends StatelessWidget {
     this.reviewCount,
     this.deliveryTime = '25-35 min',
     this.deliveryFee,
+    this.distanceBadge,
     this.badges,
     this.isClosed = false,
     this.onTap,
@@ -148,6 +150,48 @@ class VendorStoreCard extends StatelessWidget {
                               ),
                             );
                           }).toList(),
+                        ),
+                      ),
+                    // Top-Right Distance Badge (e.g. "1.2 km")
+                    if (distanceBadge != null && distanceBadge!.isNotEmpty && !isClosed)
+                      Positioned(
+                        top: AppSpacing.sm,
+                        right: AppSpacing.sm,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withAlpha(242),
+                            borderRadius: AppRadius.roundedFull,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.near_me_rounded,
+                                size: 11,
+                                color: Color(0xFFC8102E),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                distanceBadge!,
+                                style: const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                   ],

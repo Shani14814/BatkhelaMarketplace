@@ -38,7 +38,7 @@ class CartItem {
   }
 }
 
-/// Central Shopping Cart State Controller for Batkhela Marketplace
+/// Central Shopping Cart State Controller for Parsalpanda
 class CartController {
   static final CartController instance = CartController._internal();
   CartController._internal();
@@ -56,9 +56,9 @@ class CartController {
   double _defaultCommissionPercent = 10.0;
   double? _estimatedDistanceKm;
 
-  String jazzcashTitle = 'Batkhela Marketplace';
+  String jazzcashTitle = 'Parsalpanda';
   String jazzcashNumber = '0300-0000000';
-  String easypaisaTitle = 'Batkhela Marketplace';
+  String easypaisaTitle = 'Parsalpanda';
   String easypaisaNumber = '0345-0000000';
 
   double get baseDeliveryFee => _baseDeliveryFee;
@@ -159,9 +159,9 @@ class CartController {
     _configuredPlatformFee = 20.0;
     _defaultCommissionPercent = 10.0;
     _estimatedDistanceKm = null;
-    jazzcashTitle = 'Batkhela Marketplace';
+    jazzcashTitle = 'Parsalpanda';
     jazzcashNumber = '0300-0000000';
-    easypaisaTitle = 'Batkhela Marketplace';
+    easypaisaTitle = 'Parsalpanda';
     easypaisaNumber = '0345-0000000';
     settingsRevisionNotifier.value++;
   }

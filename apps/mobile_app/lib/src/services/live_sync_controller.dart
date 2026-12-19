@@ -33,7 +33,13 @@ class LiveSyncController extends ChangeNotifier {
     if (_isSyncing || HostingerApiClient.instance.isTestEnvironment) return;
     _isSyncing = true;
     try {
-      var state = await HostingerApiClient.instance.fetchState();
+      final roleBeforeFetch = AuthService.instance.currentRole;
+      final isCustomerQuery =
+          !AuthService.instance.isAuthenticated || roleBeforeFetch == UserRole.customer;
+      var state = await HostingerApiClient.instance.fetchState(
+        customerLat: isCustomerQuery ? CustomerDemoData.activeCustomerLat : null,
+        customerLng: isCustomerQuery ? CustomerDemoData.activeCustomerLng : null,
+      );
       if (state == null) return;
 
       final isSeeded = state['seeded'] == true;
@@ -146,8 +152,10 @@ class LiveSyncController extends ChangeNotifier {
       }
 
       // 2. Parse Stores and attach their live products authoritatively from MySQL
+      final nearbyFiltered = state['nearby_filtered'] == true;
+      CustomerDemoData.nearbyFilterApplied = nearbyFiltered;
       final rawStores = state['stores'];
-      if (rawStores is List && rawStores.isNotEmpty) {
+      if (rawStores is List) {
         final updatedStores = <DemoStore>[];
         for (final item in rawStores) {
           final map = item is Map<String, dynamic>
@@ -160,7 +168,7 @@ class LiveSyncController extends ChangeNotifier {
           updatedStores.add(DemoStore.fromJson(map, storeProds));
         }
 
-        if (updatedStores.isNotEmpty) {
+        if (updatedStores.isNotEmpty || nearbyFiltered || isRealAccount) {
           CustomerDemoData.stores
             ..clear()
             ..addAll(updatedStores);
@@ -178,6 +186,9 @@ class LiveSyncController extends ChangeNotifier {
             vCtrl.store.ownerName = activeStore.ownerName;
             vCtrl.store.logoUrl = activeStore.logoUrl ?? activeStore.imageUrl;
             vCtrl.store.bannerUrl = activeStore.imageUrl;
+            vCtrl.store.lat = activeStore.lat;
+            vCtrl.store.lng = activeStore.lng;
+            vCtrl.store.deliveryRadiusKm = activeStore.deliveryRadiusKm;
             vCtrl.store.isOpen = activeStore.isOpen;
             vCtrl.products
               ..clear()
@@ -271,26 +282,30 @@ class LiveSyncController extends ChangeNotifier {
                 (ord.status == OrderStatus.delivered &&
                     isRealAccount &&
                     ord.assignedRiderId == activeProfile.id)) {
-              final storeObj = CustomerDemoData.stores.firstWhere(
-                (s) => s.id == ord.vendorId,
-                orElse: () => CustomerDemoData.stores.first,
-              );
+              DemoStore? storeObj;
+              for (final s in CustomerDemoData.stores) {
+                if (s.id == ord.vendorId) {
+                  storeObj = s;
+                  break;
+                }
+              }
+              storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
               rCtrl.assignments.insert(
                 ord.status == OrderStatus.delivered ? rCtrl.assignments.length : 0,
                 RiderDeliveryAssignment(
                   id: 'DEL-${ord.orderNumber ?? ord.id}',
                   orderId: ord.id,
                   orderNumber: ord.orderNumber ?? 1000,
-                  storeName: storeObj.name,
-                  pickupAddress: storeObj.address,
-                  customerArea: 'Batkhela Delivery Zone',
+                  storeName: storeObj?.name ?? 'Parsalpanda Store',
+                  pickupAddress: storeObj?.address ?? 'Main Bazaar',
+                  customerArea: 'Delivery Zone',
                   customerAddress: ord.deliveryAddress,
                   customerLat: ord.deliveryLat,
                   customerLng: ord.deliveryLng,
                   customerNotes: ord.customerNotes,
                   itemNames: ord.items.isNotEmpty
                       ? ord.items.map((i) => '${i.quantity}x ${i.productName}').toList()
-                      : ['Marketplace Order #${ord.orderNumber ?? ord.id}'],
+                      : ['Parsalpanda Order #${ord.orderNumber ?? ord.id}'],
                   cashToCollect: ord.totalAmount,
                   deliveryFeeEarnings: ord.deliveryFee > 0 ? ord.deliveryFee : 50.0,
                   distanceKm: ord.distanceKm ?? 2.2,

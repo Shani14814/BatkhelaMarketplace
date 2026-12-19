@@ -185,7 +185,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'BATKHELA',
+                        'PARSALPANDA',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
@@ -292,7 +292,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'Batkhela Central Hub',
+                        'Parsalpanda Central Hub',
                         style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
                       ),
                     ],
@@ -523,7 +523,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   CircleAvatar(radius: 4, backgroundColor: AppColors.primary),
                   SizedBox(width: 8),
                   Text(
-                    'Batkhela Node: LIVE',
+                    'Parsalpanda Node: LIVE',
                     style: TextStyle(
                       color: AppColors.primary,
                       fontWeight: FontWeight.w700,
@@ -602,7 +602,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 7:
         return 'Delivery fees, commission defaults, and platform wallet configuration';
       default:
-        return 'Batkhela Marketplace Administration';
+        return 'Parsalpanda Administration';
     }
   }
 
@@ -1176,12 +1176,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ),
                         ),
                         ElevatedButton(
-                          onPressed: () {
-                            AdminDemoController.instance.approveRider(r.id);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Rider ${r.riderName} Approved!')),
-                            );
-                          },
+                          onPressed: () => _showRiderVendorAssignDialog(r, isApproval: true),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.indigo,
                             foregroundColor: Colors.white,
@@ -1381,7 +1376,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 760;
+          final isCompact = constraints.maxWidth < 1040;
 
           final details = Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1440,6 +1435,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                           ),
                         ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (v.lat != null && v.lng != null)
+                                ? AppColors.primary.withValues(alpha: 0.12)
+                                : Colors.orange.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                (v.lat != null && v.lng != null)
+                                    ? Icons.location_on_rounded
+                                    : Icons.location_off_rounded,
+                                size: 12,
+                                color: (v.lat != null && v.lng != null)
+                                    ? AppColors.primary
+                                    : Colors.orange.shade800,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                (v.lat != null && v.lng != null)
+                                    ? '${v.lat!.toStringAsFixed(4)}, ${v.lng!.toStringAsFixed(4)} • ${v.deliveryRadiusKm.toStringAsFixed(1)} km'
+                                    : 'No GPS Pin',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: (v.lat != null && v.lng != null)
+                                      ? AppColors.primary
+                                      : Colors.orange.shade800,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 5),
@@ -1463,6 +1494,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               badge,
+              OutlinedButton.icon(
+                onPressed: () => _showVendorLocationDialog(v),
+                icon: const Icon(Icons.my_location_rounded, size: 14),
+                label: const Text('GPS & Radius', style: TextStyle(fontSize: 12)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
               OutlinedButton.icon(
                 onPressed: () => _showCommissionDialog(v),
                 icon: const Icon(Icons.percent_rounded, size: 14),
@@ -1552,7 +1594,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Expanded(child: details),
               const SizedBox(width: 16),
-              actions,
+              Flexible(child: actions),
             ],
           );
         },
@@ -1601,6 +1643,290 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               child: const Text('Update Commission'),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  void _showVendorLocationDialog(AdminVendorApplication vendor) {
+    final addrCtrl = TextEditingController(text: vendor.address);
+    double? selectedLat = vendor.lat;
+    double? selectedLng = vendor.lng;
+    double selectedRadius = vendor.deliveryRadiusKm;
+    bool isSaving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Row(
+                children: [
+                  const Icon(Icons.location_on_rounded, color: AppColors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Shop GPS & Delivery Radius — ${vendor.businessName}',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: addrCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Store Display Address',
+                          prefixIcon: const Icon(Icons.store_mall_directory_outlined),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      GpsLocationPickerCard(
+                        initialLat: vendor.lat,
+                        initialLng: vendor.lng,
+                        initialAddress: vendor.address,
+                        initialRadiusKm: vendor.deliveryRadiusKm,
+                        showRadiusField: true,
+                        showManualCoords: true,
+                        darkTheme: false,
+                        title: 'Pin Real-Time GPS, Search Area, or Enter Coordinates',
+                        onLocationChanged: (loc) {
+                          setDialogState(() {
+                            selectedLat = loc.lat;
+                            selectedLng = loc.lng;
+                            selectedRadius = loc.deliveryRadiusKm;
+                            if (loc.address.trim().isNotEmpty &&
+                                !loc.address.contains(loc.lat.toStringAsFixed(5))) {
+                              addrCtrl.text = loc.address;
+                            }
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save_rounded, size: 16),
+                  label: Text(isSaving ? 'Saving...' : 'Save GPS & Radius'),
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (selectedLat == null || selectedLng == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Please detect GPS, search an area, or enter valid coordinates.'),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                            return;
+                          }
+                          setDialogState(() => isSaving = true);
+                          final ok = await AdminDemoController.instance.updateVendorLocation(
+                            vendor.id,
+                            address: addrCtrl.text.trim(),
+                            lat: selectedLat!,
+                            lng: selectedLng!,
+                            deliveryRadiusKm: selectedRadius,
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? '${vendor.businessName} GPS & ${selectedRadius.toStringAsFixed(1)} km radius saved!'
+                                    : 'Failed to update store GPS on server.',
+                              ),
+                              backgroundColor: ok ? AppColors.success : AppColors.error,
+                            ),
+                          );
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showRiderVendorAssignDialog(
+    AdminRiderApplication rider, {
+    required bool isApproval,
+  }) {
+    final ctrl = AdminDemoController.instance;
+    final storeChoices = <({String id, String name})>[
+      (id: 'ALL', name: 'All Vendors (Platform Pool)'),
+      ...ctrl.vendors
+          .where((v) => v.status == ApprovalStatus.approved || v.storeId != null)
+          .map(
+            (v) => (
+              id: (v.storeId != null && v.storeId!.isNotEmpty) ? v.storeId! : v.id,
+              name: v.businessName,
+            ),
+          ),
+    ];
+
+    String selectedId = storeChoices.any((s) => s.id == rider.assignedStoreId)
+        ? rider.assignedStoreId
+        : 'ALL';
+    bool isSaving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Row(
+                children: [
+                  const Icon(Icons.two_wheeler_rounded, color: AppColors.indigo),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isApproval
+                          ? 'Approve Rider & Choose Vendor'
+                          : 'Change Rider Vendor Assignment',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 440,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${rider.riderName} (${rider.vehicleType} • ${rider.phone})',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Choose whether this rider belongs to the shared platform pool or is dedicated to a specific vendor:',
+                      style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Choose Vendor Assignment',
+                        prefixIcon: const Icon(Icons.storefront_rounded),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      items: storeChoices.map((choice) {
+                        return DropdownMenuItem<String>(
+                          value: choice.id,
+                          child: Text(
+                            choice.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setDialogState(() => selectedId = val);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final matched = storeChoices.firstWhere(
+                            (s) => s.id == selectedId,
+                            orElse: () => (id: 'ALL', name: 'All Vendors'),
+                          );
+                          final displayName =
+                              matched.id == 'ALL' ? 'All Vendors' : matched.name;
+                          setDialogState(() => isSaving = true);
+
+                          if (isApproval) {
+                            ctrl.approveRider(
+                              rider.id,
+                              assignedStoreId: matched.id,
+                              assignedStoreName: displayName,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Rider ${rider.riderName} approved & assigned to $displayName!',
+                                  ),
+                                  backgroundColor: AppColors.success,
+                                ),
+                              );
+                            }
+                          } else {
+                            final ok = await ctrl.assignRiderToVendor(
+                              rider.id,
+                              assignedStoreId: matched.id,
+                              assignedStoreName: displayName,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? '${rider.riderName} reassigned to $displayName!'
+                                        : 'Failed to update rider assignment on server.',
+                                  ),
+                                  backgroundColor: ok ? AppColors.success : AppColors.error,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: Text(isApproval ? 'Approve & Assign' : 'Save Assignment'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1686,13 +2012,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ? _buildStatusBadge(label: 'Suspended', color: Colors.orange.shade800)
                 : _buildStatusBadge(label: 'Rejected', color: AppColors.error);
 
+    final availColor = r.availabilityStatus == 'out_for_delivery'
+        ? Colors.orange.shade800
+        : (r.availabilityStatus == 'offline' ? Colors.grey.shade600 : AppColors.success);
+    final availLabel = r.availabilityStatus == 'out_for_delivery'
+        ? 'Out for Delivery'
+        : (r.availabilityStatus == 'offline' ? 'Offline' : 'Free');
+
     return _buildExecutiveCard(
       margin: const EdgeInsets.only(bottom: 12),
       borderColor: isPending ? AppColors.coral.withValues(alpha: 0.35) : _cardBorder,
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 720;
+          final isCompact = constraints.maxWidth < 1040;
 
           final details = Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1718,6 +2051,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       runSpacing: 4,
                       children: [
                         Text(r.riderName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                        if (r.username != null && r.username!.isNotEmpty)
+                          Text(
+                            '@${r.username}',
+                            style: const TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
                         Text(
                           '${r.rating} ★',
                           style: const TextStyle(
@@ -1726,16 +2064,45 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             fontSize: 12.5,
                           ),
                         ),
+                        if (isApproved)
+                          _buildStatusBadge(label: availLabel, color: availColor),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
-                      '${r.vehicleType} • Plate: ${r.plateNumber} • CNIC: ${r.cnic}',
+                      '${r.vehicleType} • Plate: ${r.plateNumber} • CNIC: ${r.cnic}${r.licenseNumber != null && r.licenseNumber!.isNotEmpty ? ' • Lic: ${r.licenseNumber}' : ''}',
                       style: const TextStyle(color: Color(0xFF475569), fontSize: 12.5),
                     ),
-                    Text(
-                      '${r.completedTrips} deliveries completed • Phone: ${r.phone}',
-                      style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${r.completedTrips} deliveries • Phone: ${r.phone}',
+                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: r.assignedStoreId == 'ALL'
+                                ? AppColors.indigo.withValues(alpha: 0.10)
+                                : AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Assigned: ${r.assignedStoreName}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: r.assignedStoreId == 'ALL'
+                                  ? AppColors.indigo
+                                  : AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1770,15 +2137,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  onPressed: () {
-                    AdminDemoController.instance.approveRider(r.id);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Rider ${r.riderName} Approved for Batkhela dispatch!')),
-                    );
-                  },
+                  onPressed: () => _showRiderVendorAssignDialog(r, isApproval: true),
                   child: const Text('Approve Rider'),
                 ),
               ] else if (isApproved) ...[
+                OutlinedButton.icon(
+                  onPressed: () => _showRiderVendorAssignDialog(r, isApproval: false),
+                  icon: const Icon(Icons.storefront_outlined, size: 14),
+                  label: const Text('Change Vendor', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.indigo,
+                    side: BorderSide(color: AppColors.indigo.withValues(alpha: 0.45)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.orange.shade800,
@@ -1822,7 +2195,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Expanded(child: details),
               const SizedBox(width: 16),
-              actions,
+              Flexible(child: actions),
             ],
           );
         },

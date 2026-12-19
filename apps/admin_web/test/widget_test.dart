@@ -30,7 +30,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Brand Header
-      expect(find.text('BATKHELA'), findsOneWidget);
+      expect(find.text('PARSALPANDA'), findsOneWidget);
       expect(find.text('Super Admin Control'), findsOneWidget);
 
       // Customers & Orders must NOT appear anywhere in Super Admin
@@ -174,7 +174,12 @@ void main() {
 
       final approveBtn = find.widgetWithText(ElevatedButton, 'Approve Rider');
       if (approveBtn.evaluate().isNotEmpty) {
+        await tester.ensureVisible(approveBtn.first);
+        await tester.pumpAndSettle();
         await tester.tap(approveBtn.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Approve Rider & Choose Vendor'), findsOneWidget);
+        await tester.tap(find.text('Approve & Assign'));
         await tester.pumpAndSettle();
       }
       expect(find.text('Active Partner'), findsWidgets);

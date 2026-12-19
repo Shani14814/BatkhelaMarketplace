@@ -1,6 +1,6 @@
 import '../models/user_profile.dart';
 
-/// Centralized Declarative Route Paths for Batkhela Marketplace
+/// Centralized Declarative Route Paths for Parsalpanda
 class AppRoutes {
   // Public & Authentication
   static const String root = '/';

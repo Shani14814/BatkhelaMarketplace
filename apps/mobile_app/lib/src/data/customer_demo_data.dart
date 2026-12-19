@@ -68,6 +68,8 @@ class DemoStore {
   final String operatingHours;
   final double lat;
   final double lng;
+  final double deliveryRadiusKm;
+  final double? distanceKm;
   final List<Product> products;
 
   const DemoStore({
@@ -85,11 +87,13 @@ class DemoStore {
     this.isOpen = true,
     this.imageUrl,
     this.logoUrl,
-    this.ownerName = 'Verified Batkhela Merchant',
+    this.ownerName = 'Verified Parsalpanda Merchant',
     this.phone = '+92 345 9876543',
     this.operatingHours = '09:00 AM – 11:00 PM (Daily)',
     this.lat = 34.6186,
     this.lng = 71.9723,
+    this.deliveryRadiusKm = 5.0,
+    this.distanceKm,
     this.products = const [],
   });
 
@@ -115,13 +119,15 @@ class DemoStore {
       'operating_hours': operatingHours,
       'lat': lat,
       'lng': lng,
+      'delivery_radius_km': deliveryRadiusKm,
+      if (distanceKm != null) 'distance_km': distanceKm,
     };
   }
 
   factory DemoStore.fromJson(Map<String, dynamic> json, List<Product> storeProducts) {
     return DemoStore(
       id: json['id']?.toString() ?? 'store-1',
-      name: json['name']?.toString() ?? 'Batkhela Store',
+      name: json['name']?.toString() ?? 'Parsalpanda Store',
       categoryId: json['category_id']?.toString() ?? 'food',
       categoryName: json['category_name']?.toString() ?? 'Restaurants & BBQ',
       description: json['description']?.toString() ?? '',
@@ -136,7 +142,7 @@ class DemoStore {
       isOpen: json['is_open'] is bool ? json['is_open'] as bool : true,
       imageUrl: json['image_url']?.toString(),
       logoUrl: json['logo_url']?.toString(),
-      ownerName: json['owner_name']?.toString() ?? 'Verified Batkhela Merchant',
+      ownerName: json['owner_name']?.toString() ?? 'Verified Parsalpanda Merchant',
       phone: json['phone']?.toString() ?? '+92 345 9876543',
       operatingHours: json['operating_hours']?.toString() ?? '09:00 AM – 11:00 PM (Daily)',
       lat: (json['lat'] as num?)?.toDouble() ??
@@ -145,14 +151,20 @@ class DemoStore {
       lng: (json['lng'] as num?)?.toDouble() ??
           (json['longitude'] as num?)?.toDouble() ??
           71.9723,
+      deliveryRadiusKm: (json['delivery_radius_km'] as num?)?.toDouble() ?? 5.0,
+      distanceKm: (json['distance_km'] as num?)?.toDouble(),
       products: storeProducts,
     );
   }
 }
 
-/// Centralized Local Demo Data for Batkhela Marketplace
+/// Centralized Local Demo Data for Parsalpanda
 class CustomerDemoData {
   static String activeDeliveryAddress = 'Main Bazaar, Near Clock Tower, Batkhela';
+  static double? activeCustomerLat;
+  static double? activeCustomerLng;
+  static bool hasResolvedCustomerLocation = false;
+  static bool nearbyFilterApplied = false;
 
   // Promotional Hero Banners (Arby's-style crafted visual banners with product photography)
   static const List<MarketplacePromoBanner> _defaultPromoBanners = [

@@ -1,5 +1,5 @@
 name: marketplace_core
-description: "Core domain models, Supabase client services, design tokens, and localization for Batkhela Marketplace."
+description: "Core domain models, API services, design tokens, and localization for Parsalpanda."
 version: 0.0.1
 publish_to: 'none'
 

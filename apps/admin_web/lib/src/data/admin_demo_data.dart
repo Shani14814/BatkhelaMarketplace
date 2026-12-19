@@ -17,6 +17,9 @@ class AdminVendorApplication {
   String phone;
   String category;
   String address;
+  double? lat;
+  double? lng;
+  double deliveryRadiusKm;
   double commissionRate;
   ApprovalStatus status;
   final DateTime appliedAt;
@@ -30,6 +33,9 @@ class AdminVendorApplication {
     required this.phone,
     required this.category,
     required this.address,
+    this.lat,
+    this.lng,
+    this.deliveryRadiusKm = 5.0,
     this.commissionRate = 10.0,
     this.status = ApprovalStatus.pending,
     required this.appliedAt,
@@ -40,9 +46,14 @@ class AdminRiderApplication {
   final String id;
   final String riderName;
   final String phone;
+  final String? username;
   final String cnic;
+  final String? licenseNumber;
   final String vehicleType;
   final String plateNumber;
+  String assignedStoreId;
+  String assignedStoreName;
+  String availabilityStatus; // 'free', 'out_for_delivery', 'offline'
   double rating;
   int completedTrips;
   ApprovalStatus status;
@@ -52,9 +63,14 @@ class AdminRiderApplication {
     required this.id,
     required this.riderName,
     required this.phone,
+    this.username,
     required this.cnic,
+    this.licenseNumber,
     required this.vehicleType,
     required this.plateNumber,
+    this.assignedStoreId = 'ALL',
+    this.assignedStoreName = 'All Vendors',
+    this.availabilityStatus = 'free',
     this.rating = 4.9,
     this.completedTrips = 0,
     this.status = ApprovalStatus.pending,
@@ -149,7 +165,7 @@ class PlatformSettings {
   String easypaisaNumber;
 
   PlatformSettings({
-    this.marketplaceName = 'Batkhela Marketplace',
+    this.marketplaceName = 'Parsalpanda',
     this.defaultCity = 'Batkhela',
     this.currency = 'PKR',
     this.baseDeliveryFee = 50.0,
@@ -159,9 +175,9 @@ class PlatformSettings {
     this.platformCommissionPercent = 10.0,
     this.supportPhone = '+92 932 410000',
     this.urduEnabled = true,
-    this.jazzcashTitle = 'Batkhela Marketplace',
+    this.jazzcashTitle = 'Parsalpanda',
     this.jazzcashNumber = '0300-0000000',
-    this.easypaisaTitle = 'Batkhela Marketplace',
+    this.easypaisaTitle = 'Parsalpanda',
     this.easypaisaNumber = '0345-0000000',
   });
 }
@@ -433,21 +449,109 @@ class AdminDemoController extends ChangeNotifier {
     }
   }
 
-  Future<void> _pushRiderStatusMutation(AdminRiderApplication rider, String statusStr) async {
+  Future<bool> updateVendorLocation(
+    String id, {
+    required String address,
+    required double lat,
+    required double lng,
+    required double deliveryRadiusKm,
+  }) async {
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
+    if (index == -1) return false;
+    final v = vendors[index];
+    final clampedRadius = deliveryRadiusKm.clamp(1.0, 50.0).toDouble();
+    v.address = address.trim().isNotEmpty ? address.trim() : v.address;
+    v.lat = lat;
+    v.lng = lng;
+    v.deliveryRadiusKm = clampedRadius;
+    notifyListeners();
+
+    final targetStoreId = (v.storeId != null && v.storeId!.isNotEmpty) ? v.storeId! : v.id;
+    _inFlightPartnerMutations.add(targetStoreId);
+    if (v.userId != null) _inFlightPartnerMutations.add(v.userId!);
+    try {
+      return await HostingerApiClient.instance.saveStore({
+        'id': targetStoreId,
+        if (v.userId != null && v.userId!.isNotEmpty) 'owner_user_id': v.userId,
+        'name': v.businessName,
+        'owner_name': v.ownerName,
+        'phone': v.phone,
+        'category_name': v.category,
+        'address': v.address,
+        'lat': lat,
+        'lng': lng,
+        'delivery_radius_km': clampedRadius,
+        'commission_rate': v.commissionRate,
+        'status': v.status.name,
+        'is_active': v.status == ApprovalStatus.approved,
+      });
+    } finally {
+      _inFlightPartnerMutations.remove(targetStoreId);
+      if (v.userId != null) _inFlightPartnerMutations.remove(v.userId!);
+    }
+  }
+
+  Future<void> _pushRiderStatusMutation(
+    AdminRiderApplication rider,
+    String statusStr, {
+    String? assignedStoreId,
+    String? assignedStoreName,
+  }) async {
     _inFlightPartnerMutations.add(rider.id);
     try {
-      await HostingerApiClient.instance.updateUserStatus(rider.id, statusStr);
+      await HostingerApiClient.instance.updateUserStatus(
+        rider.id,
+        statusStr,
+        assignedStoreId: assignedStoreId,
+        assignedStoreName: assignedStoreName,
+      );
     } finally {
       _inFlightPartnerMutations.remove(rider.id);
     }
   }
 
-  void approveRider(String id) {
+  void approveRider(
+    String id, {
+    String assignedStoreId = 'ALL',
+    String assignedStoreName = 'All Vendors',
+  }) {
     final index = riders.indexWhere((r) => r.id == id);
     if (index != -1) {
       riders[index].status = ApprovalStatus.approved;
+      riders[index].assignedStoreId = assignedStoreId;
+      riders[index].assignedStoreName = assignedStoreName;
       notifyListeners();
-      unawaited(_pushRiderStatusMutation(riders[index], 'approved'));
+      unawaited(
+        _pushRiderStatusMutation(
+          riders[index],
+          'approved',
+          assignedStoreId: assignedStoreId,
+          assignedStoreName: assignedStoreName,
+        ),
+      );
+    }
+  }
+
+  Future<bool> assignRiderToVendor(
+    String id, {
+    required String assignedStoreId,
+    required String assignedStoreName,
+  }) async {
+    final index = riders.indexWhere((r) => r.id == id);
+    if (index == -1) return false;
+    riders[index].assignedStoreId = assignedStoreId;
+    riders[index].assignedStoreName = assignedStoreName;
+    notifyListeners();
+
+    _inFlightPartnerMutations.add(id);
+    try {
+      return await HostingerApiClient.instance.assignRiderToVendor(
+        riderId: id,
+        assignedStoreId: assignedStoreId,
+        assignedStoreName: assignedStoreName,
+      );
+    } finally {
+      _inFlightPartnerMutations.remove(id);
     }
   }
 
@@ -760,10 +864,21 @@ class AdminDemoController extends ChangeNotifier {
           final resolvedCategory = map['category']?.toString().trim().isNotEmpty == true
               ? map['category'].toString().trim()
               : (linkedStore?['category_name']?.toString() ?? 'Restaurants & BBQ');
-          final resolvedAddress = map['address']?.toString().trim().isNotEmpty == true
-              ? map['address'].toString().trim()
-              : (linkedStore?['address']?.toString() ?? 'Main Bazaar, Batkhela');
+          final resolvedAddress = (linkedStore?['address']?.toString().trim().isNotEmpty == true)
+              ? linkedStore!['address'].toString().trim()
+              : (map['address']?.toString().trim().isNotEmpty == true
+                  ? map['address'].toString().trim()
+                  : 'Main Bazaar, Batkhela');
           final resolvedComm = (linkedStore?['commission_rate'] as num?)?.toDouble();
+          final resolvedLat = (linkedStore?['lat'] as num?)?.toDouble() ??
+              (linkedStore?['latitude'] as num?)?.toDouble() ??
+              (map['lat'] as num?)?.toDouble();
+          final resolvedLng = (linkedStore?['lng'] as num?)?.toDouble() ??
+              (linkedStore?['longitude'] as num?)?.toDouble() ??
+              (map['lng'] as num?)?.toDouble();
+          final resolvedRadius = (linkedStore?['delivery_radius_km'] as num?)?.toDouble() ??
+              (map['delivery_radius_km'] as num?)?.toDouble() ??
+              5.0;
 
           final isMutating = _inFlightPartnerMutations.contains(uid) ||
               (linkedStoreId.isNotEmpty && _inFlightPartnerMutations.contains(linkedStoreId));
@@ -795,11 +910,14 @@ class AdminDemoController extends ChangeNotifier {
             v.ownerName = resolvedOwner;
             if (userPhoneRaw.isNotEmpty) v.phone = userPhoneRaw;
             v.category = resolvedCategory;
-            v.address = resolvedAddress;
-            if (resolvedComm != null) v.commissionRate = resolvedComm;
             if (!isMutating) {
+              v.address = resolvedAddress;
+              v.lat = resolvedLat;
+              v.lng = resolvedLng;
+              v.deliveryRadiusKm = resolvedRadius;
               v.status = userStatus;
             }
+            if (resolvedComm != null) v.commissionRate = resolvedComm;
           } else {
             vendors.insert(
               0,
@@ -812,6 +930,9 @@ class AdminDemoController extends ChangeNotifier {
                 phone: userPhoneRaw,
                 category: resolvedCategory,
                 address: resolvedAddress,
+                lat: resolvedLat,
+                lng: resolvedLng,
+                deliveryRadiusKm: resolvedRadius,
                 commissionRate: resolvedComm ?? settings.platformCommissionPercent,
                 status: userStatus,
                 appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
@@ -820,6 +941,16 @@ class AdminDemoController extends ChangeNotifier {
           }
         } else if (role == 'rider') {
           final isMutating = _inFlightPartnerMutations.contains(uid);
+          final assignedStoreId = (map['assigned_store_id']?.toString().trim().isNotEmpty == true)
+              ? map['assigned_store_id'].toString().trim()
+              : 'ALL';
+          final assignedStoreName = (map['assigned_store_name']?.toString().trim().isNotEmpty == true)
+              ? map['assigned_store_name'].toString().trim()
+              : (assignedStoreId == 'ALL' ? 'All Vendors' : 'Assigned Vendor');
+          final availStatus = (map['availability_status']?.toString().trim().isNotEmpty == true)
+              ? map['availability_status'].toString().trim()
+              : 'free';
+
           final idx = riders.indexWhere(
             (r) =>
                 r.id == uid ||
@@ -828,6 +959,9 @@ class AdminDemoController extends ChangeNotifier {
           if (idx != -1) {
             if (!isMutating) {
               riders[idx].status = userStatus;
+              riders[idx].assignedStoreId = assignedStoreId;
+              riders[idx].assignedStoreName = assignedStoreName;
+              riders[idx].availabilityStatus = availStatus;
             }
           } else {
             riders.insert(
@@ -836,9 +970,14 @@ class AdminDemoController extends ChangeNotifier {
                 id: uid,
                 riderName: map['full_name']?.toString() ?? 'New Rider',
                 phone: userPhoneRaw,
+                username: map['username']?.toString(),
                 cnic: map['cnic']?.toString() ?? '15402-XXXXXXX-X',
+                licenseNumber: map['license_number']?.toString(),
                 vehicleType: map['vehicle_type']?.toString() ?? 'Motorcycle (125cc)',
                 plateNumber: (map['plate_number'] ?? map['vehicle_number'])?.toString() ?? 'BK-1234',
+                assignedStoreId: assignedStoreId,
+                assignedStoreName: assignedStoreName,
+                availabilityStatus: availStatus,
                 rating: 5.0,
                 completedTrips: 0,
                 status: userStatus,
@@ -859,6 +998,9 @@ class AdminDemoController extends ChangeNotifier {
       }
       final appStatus = _parseApprovalStatus((map['status'] ?? 'approved').toString());
       final comm = (map['commission_rate'] as num?)?.toDouble();
+      final sLat = (map['lat'] as num?)?.toDouble() ?? (map['latitude'] as num?)?.toDouble();
+      final sLng = (map['lng'] as num?)?.toDouble() ?? (map['longitude'] as num?)?.toDouble();
+      final sRadius = (map['delivery_radius_km'] as num?)?.toDouble() ?? 5.0;
       final ownerUid = (map['owner_user_id'] ?? map['user_id'])?.toString().trim();
       final isMutating = _inFlightPartnerMutations.contains(storeId) ||
           (ownerUid != null && _inFlightPartnerMutations.contains(ownerUid));
@@ -876,6 +1018,12 @@ class AdminDemoController extends ChangeNotifier {
         }
         if (!isMutating) {
           vendors[index].status = appStatus;
+          vendors[index].lat = sLat;
+          vendors[index].lng = sLng;
+          vendors[index].deliveryRadiusKm = sRadius;
+          if (map['address'] != null && map['address'].toString().trim().isNotEmpty) {
+            vendors[index].address = map['address'].toString().trim();
+          }
         }
         if (comm != null) vendors[index].commissionRate = comm;
       } else {
@@ -885,10 +1033,13 @@ class AdminDemoController extends ChangeNotifier {
             userId: (ownerUid != null && ownerUid.isNotEmpty) ? ownerUid : null,
             storeId: storeId,
             businessName: storeName,
-            ownerName: map['owner_name']?.toString() ?? 'Verified Batkhela Merchant',
+            ownerName: map['owner_name']?.toString() ?? 'Verified Merchant',
             phone: map['phone']?.toString() ?? '+92 345 9876543',
             category: map['category_name']?.toString() ?? 'Retail Store',
             address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
+            lat: sLat,
+            lng: sLng,
+            deliveryRadiusKm: sRadius,
             commissionRate: comm ?? settings.platformCommissionPercent,
             status: appStatus,
             appliedAt: DateTime.now().subtract(const Duration(days: 15)),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Google Stitch Design Tokens for Batkhela Marketplace
+/// Google Stitch Design Tokens for Parsalpanda
 ///
 /// Visual Direction:
 /// - Primary: Deep Teal (#006D77)

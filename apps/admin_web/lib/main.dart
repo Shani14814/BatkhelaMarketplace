@@ -68,7 +68,7 @@ class BatkhelaAdminApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Batkhela Marketplace - Super Admin',
+      title: 'Parsalpanda - Super Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: const AdminAuthGate(),

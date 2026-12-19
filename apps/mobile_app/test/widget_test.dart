@@ -22,7 +22,7 @@ void main() {
     await tester.pumpWidget(const BatkhelaMarketplaceMobileApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
+    expect(find.text('PARSALPANDA'), findsOneWidget);
     expect(find.byKey(const Key('customer_tab_signin')), findsOneWidget);
     expect(find.byKey(const Key('customer_tab_signup')), findsOneWidget);
     final demoBtn = find.text('Switch to Demo Testing Mode (Role Selector)');

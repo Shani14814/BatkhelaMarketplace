@@ -252,22 +252,61 @@ CREATE TABLE IF NOT EXISTS btk_promotions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ");
 
-// Safe idempotent column upgrades for pre-existing installations
+// Safe idempotent column upgrades using INFORMATION_SCHEMA.COLUMNS
+function ensureColumnExists(PDO $pdo, string $table, string $column, string $definition): void {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c
+        ");
+        $stmt->execute([':t' => $table, ':c' => $column]);
+        if ((int)$stmt->fetchColumn() === 0) {
+            $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
+        }
+    } catch (Throwable $_) {}
+}
+
 try {
     $pdo->exec("ALTER TABLE btk_otps MODIFY COLUMN otp_code VARCHAR(128) NOT NULL");
 } catch (Throwable $_) {}
-try {
-    $pdo->exec("ALTER TABLE btk_otps ADD COLUMN email VARCHAR(191) NULL AFTER channel");
-} catch (Throwable $_) {}
-try {
-    $pdo->exec("ALTER TABLE btk_otps ADD COLUMN full_name VARCHAR(128) NULL AFTER email");
-} catch (Throwable $_) {}
-try {
-    $pdo->exec("ALTER TABLE btk_users ADD COLUMN username VARCHAR(64) NULL AFTER phone");
-} catch (Throwable $_) {}
+ensureColumnExists($pdo, 'btk_otps', 'email', 'VARCHAR(191) NULL AFTER channel');
+ensureColumnExists($pdo, 'btk_otps', 'full_name', 'VARCHAR(128) NULL AFTER email');
+ensureColumnExists($pdo, 'btk_users', 'username', 'VARCHAR(64) NULL AFTER phone');
+ensureColumnExists($pdo, 'btk_users', 'assigned_store_id', 'VARCHAR(64) NULL AFTER status');
+ensureColumnExists($pdo, 'btk_users', 'is_online', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER assigned_store_id');
+ensureColumnExists($pdo, 'btk_stores', 'lat', 'DECIMAL(10,7) NULL AFTER sort_order');
+ensureColumnExists($pdo, 'btk_stores', 'lng', 'DECIMAL(10,7) NULL AFTER lat');
+ensureColumnExists($pdo, 'btk_stores', 'address', 'VARCHAR(255) NULL AFTER lng');
+ensureColumnExists($pdo, 'btk_stores', 'delivery_radius_km', 'DECIMAL(6,2) NOT NULL DEFAULT 5.00 AFTER address');
+ensureColumnExists($pdo, 'btk_rider_telemetry', 'location_name', 'VARCHAR(255) NULL AFTER rider_heading');
 try {
     $pdo->exec("ALTER TABLE btk_users ADD INDEX idx_user_username (username)");
 } catch (Throwable $_) {}
+
+function parseValidCoord($value, float $min, float $max): ?float {
+    if ($value === null || $value === '') {
+        return null;
+    }
+    if (!is_numeric($value)) {
+        return null;
+    }
+    $f = (float)$value;
+    if (!is_finite($f) || $f < $min || $f > $max) {
+        return null;
+    }
+    return round($f, 7);
+}
+
+function parseValidRadiusKm($value, float $default = 5.0): float {
+    if ($value === null || $value === '' || !is_numeric($value)) {
+        return $default;
+    }
+    $r = (float)$value;
+    if (!is_finite($r)) {
+        return $default;
+    }
+    return round(max(1.0, min(50.0, $r)), 2);
+}
 
 $action = $_GET['action'] ?? 'state';
 $rawBody = file_get_contents('php://input');
@@ -574,9 +613,9 @@ function normalizePlatformSettingsPayload(array $raw, array $base): array {
     $merged['platformFee'] = max(0.0, (float)($merged['platformFee'] ?? 20.0));
     $comm = (float)($merged['platformCommissionPercent'] ?? 10.0);
     $merged['platformCommissionPercent'] = max(0.0, min(100.0, $comm));
-    $merged['jazzcashTitle'] = trim((string)($merged['jazzcashTitle'] ?? 'Batkhela Marketplace'));
+    $merged['jazzcashTitle'] = trim((string)($merged['jazzcashTitle'] ?? 'Parsalpanda'));
     $merged['jazzcashNumber'] = trim((string)($merged['jazzcashNumber'] ?? '0300-0000000'));
-    $merged['easypaisaTitle'] = trim((string)($merged['easypaisaTitle'] ?? 'Batkhela Marketplace'));
+    $merged['easypaisaTitle'] = trim((string)($merged['easypaisaTitle'] ?? 'Parsalpanda'));
     $merged['easypaisaNumber'] = trim((string)($merged['easypaisaNumber'] ?? '0345-0000000'));
     // Expose snake_case aliases alongside camelCase so every consumer stays in sync
     $merged['base_delivery_fee'] = $merged['baseDeliveryFee'];
@@ -593,7 +632,7 @@ function normalizePlatformSettingsPayload(array $raw, array $base): array {
 
 function getPlatformSettings(PDO $pdo): array {
     $defaults = [
-        'marketplaceName' => 'Batkhela Marketplace',
+        'marketplaceName' => 'Parsalpanda',
         'defaultCity' => 'Batkhela',
         'currency' => 'PKR',
         'baseDeliveryFee' => 50.0,
@@ -603,9 +642,9 @@ function getPlatformSettings(PDO $pdo): array {
         'platformCommissionPercent' => 10.0,
         'supportPhone' => '+92 932 410000',
         'urduEnabled' => true,
-        'jazzcashTitle' => 'Batkhela Marketplace',
+        'jazzcashTitle' => 'Parsalpanda',
         'jazzcashNumber' => '0300-0000000',
-        'easypaisaTitle' => 'Batkhela Marketplace',
+        'easypaisaTitle' => 'Parsalpanda',
         'easypaisaNumber' => '0345-0000000',
     ];
     $settingsRow = $pdo->query("SELECT data_json FROM btk_platform_settings WHERE id = 'global_settings' LIMIT 1")->fetch();
@@ -847,9 +886,9 @@ function buildPublicUploadUrl(string $folder, string $fileName): string {
 
 try {
     // ----------------------------------------------------
-    // ACTION: STATE (Role-Filtered Sync Payload)
+    // ACTION: STATE (Role-Filtered Sync Payload + Strict Haversine Nearby Filtering)
     // ----------------------------------------------------
-    if ($action === 'state') {
+    if ($action === 'state' || $action === 'nearby_stores') {
         $claims = verifyAuthToken($pdo);
         $isActiveSession = isActiveAuthClaims($claims);
         $callerRole = $isActiveSession ? (string)($claims['role'] ?? '') : '';
@@ -857,18 +896,55 @@ try {
         $callerStoreId = $isActiveSession ? (string)($claims['store_id'] ?? '') : '';
         $isAdmin = $isActiveSession && in_array($callerRole, ['super_admin', 'admin'], true);
 
-        $storesRows = $pdo->query("SELECT data_json FROM btk_stores ORDER BY sort_order ASC, id ASC")->fetchAll();
+        $customerLat = parseValidCoord($_GET['customer_lat'] ?? $body['customer_lat'] ?? null, -90.0, 90.0);
+        $customerLng = parseValidCoord($_GET['customer_lng'] ?? $body['customer_lng'] ?? null, -180.0, 180.0);
+        $hasCustomerCoords = ($customerLat !== null && $customerLng !== null);
+        $applyStrictNearbyFilter = $hasCustomerCoords && !$isAdmin && $callerRole !== 'vendor' && $callerRole !== 'rider';
+
+        $storesRows = $pdo->query("SELECT id, sort_order, lat, lng, address, delivery_radius_km, data_json FROM btk_stores ORDER BY sort_order ASC, id ASC")->fetchAll();
         $settings = getPlatformSettings($pdo);
 
         $stores = [];
         $visibleStoreIds = [];
+        $storeNameById = [];
         $activeStoresCount = 0;
         foreach ($storesRows as $r) {
             $decoded = json_decode($r['data_json'], true);
             if (!is_array($decoded)) {
                 continue;
             }
-            $sid = (string)($decoded['id'] ?? '');
+            $sid = trim((string)($decoded['id'] ?? $r['id'] ?? ''));
+            if ($sid !== '') {
+                $decoded['id'] = $sid;
+                if (!empty($decoded['name'])) {
+                    $storeNameById[$sid] = (string)$decoded['name'];
+                }
+            }
+
+            // Hydrate authoritative GPS / radius / address columns with JSON fallback
+            $colLat = parseValidCoord($r['lat'] ?? null, -90.0, 90.0);
+            $colLng = parseValidCoord($r['lng'] ?? null, -180.0, 180.0);
+            $jsonLat = parseValidCoord($decoded['lat'] ?? $decoded['latitude'] ?? null, -90.0, 90.0);
+            $jsonLng = parseValidCoord($decoded['lng'] ?? $decoded['longitude'] ?? null, -180.0, 180.0);
+            $effectiveLat = $colLat ?? $jsonLat;
+            $effectiveLng = $colLng ?? $jsonLng;
+            $effectiveRadius = parseValidRadiusKm(
+                ($r['delivery_radius_km'] !== null && (float)$r['delivery_radius_km'] > 0)
+                    ? $r['delivery_radius_km']
+                    : ($decoded['delivery_radius_km'] ?? 5.0),
+                5.0
+            );
+            $effectiveAddress = trim((string)($r['address'] ?? ''));
+            if ($effectiveAddress === '') {
+                $effectiveAddress = trim((string)($decoded['address'] ?? ''));
+            }
+            $decoded['lat'] = $effectiveLat;
+            $decoded['lng'] = $effectiveLng;
+            $decoded['delivery_radius_km'] = $effectiveRadius;
+            if ($effectiveAddress !== '') {
+                $decoded['address'] = $effectiveAddress;
+            }
+
             $sStatus = strtolower((string)($decoded['status'] ?? 'approved'));
             $sIsActive = !isset($decoded['is_active']) || (bool)$decoded['is_active'];
             $isPublicStore = $sIsActive && in_array($sStatus, ['approved', 'active', ''], true);
@@ -877,12 +953,40 @@ try {
             if ($isPublicStore) {
                 $activeStoresCount++;
             }
-            if ($isAdmin || $isPublicStore || $isOwnStore) {
+
+            if ($applyStrictNearbyFilter) {
+                if (!$isPublicStore) {
+                    continue;
+                }
+                if ($effectiveLat === null || $effectiveLng === null) {
+                    continue;
+                }
+                $distKm = round(haversineDistanceKm($customerLat, $customerLng, $effectiveLat, $effectiveLng), 1);
+                if ($distKm > $effectiveRadius) {
+                    continue;
+                }
+                $decoded['distance_km'] = $distKm;
+                $stores[] = $decoded;
+                if ($sid !== '') {
+                    $visibleStoreIds[$sid] = true;
+                }
+            } elseif ($isAdmin || $isPublicStore || $isOwnStore) {
+                if ($hasCustomerCoords && $effectiveLat !== null && $effectiveLng !== null) {
+                    $decoded['distance_km'] = round(haversineDistanceKm($customerLat, $customerLng, $effectiveLat, $effectiveLng), 1);
+                }
                 $stores[] = $decoded;
                 if ($sid !== '') {
                     $visibleStoreIds[$sid] = true;
                 }
             }
+        }
+
+        if ($applyStrictNearbyFilter && count($stores) > 1) {
+            usort($stores, static function (array $a, array $b): int {
+                $da = isset($a['distance_km']) ? (float)$a['distance_km'] : 999999.0;
+                $db = isset($b['distance_km']) ? (float)$b['distance_km'] : 999999.0;
+                return $da <=> $db;
+            });
         }
 
         // Skip downloading full product catalogs for Admin governance polling
@@ -1038,41 +1142,129 @@ try {
                     }
                 }
             }
+        }
 
-            // Load only partner accounts (vendors & riders) needed for Super Admin governance workflows
-            $partnerRows = $pdo->query("SELECT data_json FROM btk_users WHERE role IN ('vendor', 'rider') ORDER BY created_at DESC")->fetchAll();
+        // Build live rider telemetry + active delivery busy-set for Vendor Rider Hub & Admin Governance
+        $allTelemetryById = [];
+        $busyRiderIds = [];
+        if ($isAdmin || $callerRole === 'vendor') {
+            $tRowsAll = $pdo->query("SELECT id, rider_lat, rider_lng, rider_heading, location_name, updated_at FROM btk_rider_telemetry")->fetchAll();
+            foreach ($tRowsAll as $tr) {
+                $allTelemetryById[(string)$tr['id']] = [
+                    'lat' => (float)$tr['rider_lat'],
+                    'lng' => (float)$tr['rider_lng'],
+                    'location_name' => trim((string)($tr['location_name'] ?? '')),
+                    'last_seen_at' => (string)($tr['updated_at'] ?? ''),
+                ];
+            }
+            $activeOrdRows = $pdo->query("
+                SELECT status, data_json
+                FROM btk_orders
+                WHERE status IN ('ready_for_pickup', 'out_for_delivery', 'assigned', 'picked_up', 'on_the_way')
+            ")->fetchAll();
+            foreach ($activeOrdRows as $ao) {
+                $aod = json_decode($ao['data_json'], true);
+                if (!is_array($aod)) {
+                    continue;
+                }
+                $aRiderId = trim((string)($aod['assigned_rider_id'] ?? $aod['rider_id'] ?? ''));
+                $aAssignType = strtolower(trim((string)($aod['delivery_assignment_type'] ?? '')));
+                if ($aRiderId !== '' && $aRiderId !== 'broadcast' && $aAssignType !== 'vendor_self') {
+                    $busyRiderIds[$aRiderId] = true;
+                }
+            }
+        }
+
+        // Load only partner accounts (vendors & riders) needed for Super Admin governance workflows
+        if ($isAdmin) {
+            $partnerRows = $pdo->query("SELECT id, phone, username, full_name, role, status, assigned_store_id, is_online, data_json FROM btk_users WHERE role IN ('vendor', 'rider') ORDER BY created_at DESC")->fetchAll();
             foreach ($partnerRows as $r) {
                 $decoded = json_decode($r['data_json'], true);
                 if (!is_array($decoded)) {
                     continue;
                 }
                 unset($decoded['password_hash']);
+                $uid = (string)$r['id'];
+                $decoded['id'] = $uid;
+                if (!empty($r['username'])) {
+                    $decoded['username'] = (string)$r['username'];
+                }
+                if (strtolower((string)$r['role']) === 'rider') {
+                    $assignedSid = trim((string)($r['assigned_store_id'] ?? $decoded['assigned_store_id'] ?? 'ALL'));
+                    if ($assignedSid === '') {
+                        $assignedSid = 'ALL';
+                    }
+                    $assignedSName = ($assignedSid === 'ALL')
+                        ? 'All Vendors'
+                        : ($storeNameById[$assignedSid] ?? trim((string)($decoded['assigned_store_name'] ?? 'Assigned Store')));
+                    $isOnline = isset($r['is_online']) ? ((int)$r['is_online'] !== 0) : ((bool)($decoded['is_online'] ?? true));
+                    $avail = !$isOnline
+                        ? 'offline'
+                        : (isset($busyRiderIds[$uid]) ? 'out_for_delivery' : 'free');
+                    $decoded['assigned_store_id'] = $assignedSid;
+                    $decoded['assigned_store_name'] = $assignedSName;
+                    $decoded['is_online'] = $isOnline;
+                    $decoded['availability_status'] = $avail;
+                    if (isset($allTelemetryById[$uid])) {
+                        $decoded['lat'] = $allTelemetryById[$uid]['lat'];
+                        $decoded['lng'] = $allTelemetryById[$uid]['lng'];
+                        $decoded['location_name'] = $allTelemetryById[$uid]['location_name'];
+                        $decoded['last_seen_at'] = $allTelemetryById[$uid]['last_seen_at'];
+                    }
+                }
                 $users[] = $decoded;
             }
         }
 
-        // Return active approved riders list for Vendors & Super Admins so Vendors can assign real registered riders
+        // Return active approved riders list for Vendors & Super Admins with live availability & telemetry
         $riders = [];
         if ($isAdmin || $callerRole === 'vendor') {
-            $riderRows = $pdo->query("SELECT id, phone, full_name, status, data_json FROM btk_users WHERE role = 'rider' AND status IN ('approved', 'active') ORDER BY created_at DESC")->fetchAll();
+            $riderRows = $pdo->query("SELECT id, phone, username, full_name, status, assigned_store_id, is_online, data_json FROM btk_users WHERE role = 'rider' AND status IN ('approved', 'active') ORDER BY created_at DESC")->fetchAll();
             foreach ($riderRows as $rr) {
                 $rData = json_decode($rr['data_json'], true);
                 if (!is_array($rData)) {
                     $rData = [];
                 }
-                $rName = trim((string)($rr['full_name'] ?: ($rData['full_name'] ?? 'Batkhela Rider')));
+                $rid = (string)$rr['id'];
+                $rName = trim((string)($rr['full_name'] ?: ($rData['full_name'] ?? 'Parsalpanda Rider')));
                 $rPhone = (string)($rr['phone'] ?: ($rData['phone'] ?? ''));
+                $assignedSid = trim((string)($rr['assigned_store_id'] ?? $rData['assigned_store_id'] ?? 'ALL'));
+                if ($assignedSid === '') {
+                    $assignedSid = 'ALL';
+                }
+                $assignedSName = ($assignedSid === 'ALL')
+                    ? 'All Vendors'
+                    : ($storeNameById[$assignedSid] ?? trim((string)($rData['assigned_store_name'] ?? 'Assigned Store')));
+                $isOnline = isset($rr['is_online']) ? ((int)$rr['is_online'] !== 0) : ((bool)($rData['is_online'] ?? true));
+                $availability = !$isOnline
+                    ? 'offline'
+                    : (isset($busyRiderIds[$rid]) ? 'out_for_delivery' : 'free');
+                $tel = $allTelemetryById[$rid] ?? null;
+                $locName = ($tel !== null && $tel['location_name'] !== '')
+                    ? $tel['location_name']
+                    : trim((string)($rData['preferred_zone'] ?? 'Batkhela'));
                 $riders[] = [
-                    'id' => (string)$rr['id'],
+                    'id' => $rid,
                     'full_name' => $rName,
                     'name' => $rName,
+                    'username' => (string)($rr['username'] ?? $rData['username'] ?? ''),
                     'phone' => $rPhone,
                     'vehicle_type' => (string)($rData['vehicle_type'] ?? 'Motorcycle'),
                     'vehicle_model' => (string)($rData['vehicle_model'] ?? ''),
+                    'vehicle_number' => (string)($rData['vehicle_number'] ?? $rData['plate_number'] ?? ''),
                     'plate_number' => (string)($rData['plate_number'] ?? $rData['vehicle_number'] ?? ''),
                     'preferred_zone' => (string)($rData['preferred_zone'] ?? 'Batkhela'),
                     'status' => strtolower((string)($rr['status'] ?: 'approved')),
                     'is_active' => true,
+                    'assigned_store_id' => $assignedSid,
+                    'assigned_store_name' => $assignedSName,
+                    'availability_status' => $availability,
+                    'is_online' => $isOnline,
+                    'lat' => $tel !== null ? $tel['lat'] : null,
+                    'lng' => $tel !== null ? $tel['lng'] : null,
+                    'location_name' => $locName,
+                    'area' => $locName,
+                    'last_seen_at' => $tel !== null ? $tel['last_seen_at'] : null,
                 ];
             }
         }
@@ -1085,6 +1277,8 @@ try {
         echo json_encode([
             'ok' => true,
             'seeded' => count($storesRows) > 0,
+            'nearby_filtered' => $applyStrictNearbyFilter,
+            'customer_location' => $hasCustomerCoords ? ['lat' => $customerLat, 'lng' => $customerLng] : null,
             'stores' => $stores,
             'products' => $products,
             'orders' => $orders,
@@ -1657,6 +1851,9 @@ try {
                 $prepTime = trim((string)($body['prep_time'] ?? '20-30 min'));
                 $logoUrl = trim((string)($body['logo_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80'));
                 $bannerUrl = trim((string)($body['banner_url'] ?? $logoUrl));
+                $storeLat = parseValidCoord($body['lat'] ?? $body['latitude'] ?? null, -90.0, 90.0);
+                $storeLng = parseValidCoord($body['lng'] ?? $body['longitude'] ?? null, -180.0, 180.0);
+                $deliveryRadiusKm = parseValidRadiusKm($body['delivery_radius_km'] ?? 5.0, 5.0);
 
                 $candidateStoreId = 'store-' . substr($cleanDigits, -5);
                 $stmtChkSid = $pdo->prepare("SELECT id FROM btk_stores WHERE id = :sid LIMIT 1");
@@ -1671,6 +1868,11 @@ try {
                 $userData['address'] = $storeAddress;
                 $userData['prep_time'] = $prepTime;
                 $userData['logo_url'] = $logoUrl;
+                if ($storeLat !== null && $storeLng !== null) {
+                    $userData['lat'] = $storeLat;
+                    $userData['lng'] = $storeLng;
+                }
+                $userData['delivery_radius_km'] = $deliveryRadiusKm;
 
                 $storeData = [
                     'id' => $candidateStoreId,
@@ -1680,6 +1882,9 @@ try {
                     'phone' => $phone,
                     'category_name' => $storeCategory,
                     'address' => $storeAddress,
+                    'lat' => $storeLat,
+                    'lng' => $storeLng,
+                    'delivery_radius_km' => $deliveryRadiusKm,
                     'logo_url' => $logoUrl,
                     'banner_url' => $bannerUrl,
                     'rating' => 4.9,
@@ -1691,11 +1896,15 @@ try {
                 ];
 
                 $stmtInsStore = $pdo->prepare("
-                    INSERT INTO btk_stores (id, sort_order, data_json)
-                    VALUES (:id, 50, :data_json)
+                    INSERT INTO btk_stores (id, sort_order, lat, lng, address, delivery_radius_km, data_json)
+                    VALUES (:id, 50, :lat, :lng, :address, :radius, :data_json)
                 ");
                 $stmtInsStore->execute([
                     ':id' => $candidateStoreId,
+                    ':lat' => $storeLat,
+                    ':lng' => $storeLng,
+                    ':address' => substr($storeAddress, 0, 255),
+                    ':radius' => $deliveryRadiusKm,
                     ':data_json' => json_encode($storeData, JSON_UNESCAPED_UNICODE),
                 ]);
             } else {
@@ -1707,11 +1916,14 @@ try {
                 $userData['vehicle_number'] = $plateNumber;
                 $userData['license_number'] = trim((string)($body['license_number'] ?? ''));
                 $userData['preferred_zone'] = trim((string)($body['preferred_zone'] ?? 'Main Bazaar & Hospital Road'));
+                $userData['assigned_store_id'] = 'ALL';
+                $userData['assigned_store_name'] = 'All Vendors';
+                $userData['is_online'] = true;
             }
 
             $stmtInsUser = $pdo->prepare("
-                INSERT INTO btk_users (id, phone, username, full_name, role, status, data_json)
-                VALUES (:id, :phone, :username, :full_name, :role, 'pending', :data_json)
+                INSERT INTO btk_users (id, phone, username, full_name, role, status, assigned_store_id, is_online, data_json)
+                VALUES (:id, :phone, :username, :full_name, :role, 'pending', :assigned_store_id, 1, :data_json)
             ");
             $stmtInsUser->execute([
                 ':id' => $userId,
@@ -1719,6 +1931,7 @@ try {
                 ':username' => $username,
                 ':full_name' => $fullName,
                 ':role' => $role,
+                ':assigned_store_id' => $role === 'rider' ? 'ALL' : null,
                 ':data_json' => json_encode($userData, JSON_UNESCAPED_UNICODE),
             ]);
 
@@ -2298,19 +2511,62 @@ try {
             }
 
             // 3. Update btk_users row atomically (preserving password_hash, username, email, etc.)
+            $assignedStoreIdOut = null;
+            $assignedStoreNameOut = null;
             if ($resolvedUserRow && is_array($resolvedUserData)) {
+                $targetRoleLower = strtolower((string)$resolvedUserRow['role']);
                 $resolvedUserData['status'] = $canonicalStatus;
                 $resolvedUserData['is_active'] = $isActive;
                 $resolvedUserData['updated_at'] = gmdate('c');
-                if ($resolvedStoreId !== '' && empty($resolvedUserData['store_id']) && strtolower((string)$resolvedUserRow['role']) === 'vendor') {
+                if ($resolvedStoreId !== '' && empty($resolvedUserData['store_id']) && $targetRoleLower === 'vendor') {
                     $resolvedUserData['store_id'] = $resolvedStoreId;
                 }
-                $stmtUpdUser = $pdo->prepare("UPDATE btk_users SET status = :status, data_json = :data_json WHERE id = :id");
-                $stmtUpdUser->execute([
-                    ':status' => $canonicalStatus,
-                    ':data_json' => json_encode($resolvedUserData, JSON_UNESCAPED_UNICODE),
-                    ':id' => $resolvedUserId,
-                ]);
+                if ($targetRoleLower === 'rider') {
+                    $reqAssignedStoreId = trim((string)($body['assigned_store_id'] ?? ''));
+                    if ($reqAssignedStoreId === '' && empty($resolvedUserData['assigned_store_id'])) {
+                        $reqAssignedStoreId = 'ALL';
+                    }
+                    if ($reqAssignedStoreId !== '') {
+                        if (strtoupper($reqAssignedStoreId) === 'ALL') {
+                            $assignedStoreIdOut = 'ALL';
+                            $assignedStoreNameOut = 'All Vendors';
+                        } else {
+                            $assignedStoreIdOut = $reqAssignedStoreId;
+                            $assignedStoreNameOut = trim((string)($body['assigned_store_name'] ?? ''));
+                            $stmtFindStore = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :sid LIMIT 1");
+                            $stmtFindStore->execute([':sid' => $reqAssignedStoreId]);
+                            $stRow = $stmtFindStore->fetch();
+                            if ($stRow) {
+                                $stJson = json_decode($stRow['data_json'], true);
+                                if (is_array($stJson) && !empty($stJson['name'])) {
+                                    $assignedStoreNameOut = (string)$stJson['name'];
+                                }
+                            }
+                            if ($assignedStoreNameOut === '') {
+                                $assignedStoreNameOut = 'Assigned Vendor';
+                            }
+                        }
+                        $resolvedUserData['assigned_store_id'] = $assignedStoreIdOut;
+                        $resolvedUserData['assigned_store_name'] = $assignedStoreNameOut;
+                    } else {
+                        $assignedStoreIdOut = (string)($resolvedUserData['assigned_store_id'] ?? 'ALL');
+                        $assignedStoreNameOut = (string)($resolvedUserData['assigned_store_name'] ?? 'All Vendors');
+                    }
+                    $stmtUpdUser = $pdo->prepare("UPDATE btk_users SET status = :status, assigned_store_id = :asid, data_json = :data_json WHERE id = :id");
+                    $stmtUpdUser->execute([
+                        ':status' => $canonicalStatus,
+                        ':asid' => $assignedStoreIdOut,
+                        ':data_json' => json_encode($resolvedUserData, JSON_UNESCAPED_UNICODE),
+                        ':id' => $resolvedUserId,
+                    ]);
+                } else {
+                    $stmtUpdUser = $pdo->prepare("UPDATE btk_users SET status = :status, data_json = :data_json WHERE id = :id");
+                    $stmtUpdUser->execute([
+                        ':status' => $canonicalStatus,
+                        ':data_json' => json_encode($resolvedUserData, JSON_UNESCAPED_UNICODE),
+                        ':id' => $resolvedUserId,
+                    ]);
+                }
             }
 
             // 4. Update linked btk_stores row(s) atomically
@@ -2392,6 +2648,106 @@ try {
             'store_id' => $resolvedStoreId !== '' ? $resolvedStoreId : null,
             'status' => $canonicalStatus,
             'is_active' => $isActive,
+            'assigned_store_id' => $assignedStoreIdOut,
+            'assigned_store_name' => $assignedStoreNameOut,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: ADMIN ASSIGN RIDER TO VENDOR (Super Admin Only — 403 for Vendors)
+    // ----------------------------------------------------
+    if ($action === 'admin_assign_rider_vendor') {
+        $adminClaims = requireAdminAuth($pdo);
+        $riderId = trim((string)($body['rider_id'] ?? $body['user_id'] ?? $body['id'] ?? ''));
+        $assignedStoreId = trim((string)($body['assigned_store_id'] ?? 'ALL'));
+        if ($riderId === '') {
+            sendJsonError(400, 'Missing rider_id', 'MISSING_FIELDS');
+        }
+        if ($assignedStoreId === '' || strtoupper($assignedStoreId) === 'ALL') {
+            $assignedStoreId = 'ALL';
+            $assignedStoreName = 'All Vendors';
+        } else {
+            $assignedStoreName = trim((string)($body['assigned_store_name'] ?? ''));
+            $stmtSt = $pdo->prepare("SELECT id, data_json FROM btk_stores WHERE id = :sid LIMIT 1");
+            $stmtSt->execute([':sid' => $assignedStoreId]);
+            $stRow = $stmtSt->fetch();
+            if (!$stRow) {
+                sendJsonError(404, 'Selected vendor store not found', 'STORE_NOT_FOUND');
+            }
+            $stData = json_decode($stRow['data_json'], true);
+            if (is_array($stData) && !empty($stData['name'])) {
+                $assignedStoreName = (string)$stData['name'];
+            }
+            if ($assignedStoreName === '') {
+                $assignedStoreName = 'Assigned Vendor';
+            }
+        }
+
+        $stmtR = $pdo->prepare("SELECT id, role, data_json FROM btk_users WHERE id = :id LIMIT 1");
+        $stmtR->execute([':id' => $riderId]);
+        $rRow = $stmtR->fetch();
+        if (!$rRow || strtolower((string)$rRow['role']) !== 'rider') {
+            sendJsonError(404, 'Rider account not found', 'RIDER_NOT_FOUND');
+        }
+        $rData = json_decode($rRow['data_json'], true);
+        if (!is_array($rData)) {
+            $rData = ['id' => $riderId, 'role' => 'rider'];
+        }
+        $rData['assigned_store_id'] = $assignedStoreId;
+        $rData['assigned_store_name'] = $assignedStoreName;
+        $rData['updated_at'] = gmdate('c');
+
+        $stmtUpd = $pdo->prepare("UPDATE btk_users SET assigned_store_id = :asid, data_json = :dj WHERE id = :id");
+        $stmtUpd->execute([
+            ':asid' => $assignedStoreId,
+            ':dj' => json_encode($rData, JSON_UNESCAPED_UNICODE),
+            ':id' => $riderId,
+        ]);
+
+        unset($rData['password_hash']);
+        echo json_encode([
+            'ok' => true,
+            'rider_id' => $riderId,
+            'assigned_store_id' => $assignedStoreId,
+            'assigned_store_name' => $assignedStoreName,
+            'user' => $rData,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: RIDER SET ONLINE STATUS (Authenticated Rider Only)
+    // ----------------------------------------------------
+    if ($action === 'rider_set_online_status') {
+        $claims = requireAuth($pdo, true, ['rider', 'admin', 'super_admin']);
+        $callerId = (string)$claims['user_id'];
+        $isOnline = isset($body['is_online']) ? (bool)$body['is_online'] : true;
+
+        $stmtR = $pdo->prepare("SELECT id, data_json FROM btk_users WHERE id = :id LIMIT 1");
+        $stmtR->execute([':id' => $callerId]);
+        $rRow = $stmtR->fetch();
+        if (!$rRow) {
+            sendJsonError(404, 'Rider not found', 'NOT_FOUND');
+        }
+        $rData = json_decode($rRow['data_json'], true);
+        if (!is_array($rData)) {
+            $rData = ['id' => $callerId];
+        }
+        $rData['is_online'] = $isOnline;
+        $rData['updated_at'] = gmdate('c');
+
+        $stmtUpd = $pdo->prepare("UPDATE btk_users SET is_online = :online, data_json = :dj WHERE id = :id");
+        $stmtUpd->execute([
+            ':online' => $isOnline ? 1 : 0,
+            ':dj' => json_encode($rData, JSON_UNESCAPED_UNICODE),
+            ':id' => $callerId,
+        ]);
+
+        echo json_encode([
+            'ok' => true,
+            'rider_id' => $callerId,
+            'is_online' => $isOnline,
         ]);
         exit;
     }
@@ -2791,7 +3147,7 @@ try {
             }
         }
 
-        $stmtCheckStore = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :id LIMIT 1");
+        $stmtCheckStore = $pdo->prepare("SELECT lat, lng, address, delivery_radius_km, data_json FROM btk_stores WHERE id = :id LIMIT 1");
         $stmtCheckStore->execute([':id' => $id]);
         $existingStoreRow = $stmtCheckStore->fetch();
         $existingStore = $existingStoreRow ? json_decode($existingStoreRow['data_json'], true) : null;
@@ -2810,15 +3166,46 @@ try {
             }
         }
 
+        // Validate & persist lat, lng, address, delivery_radius_km in both SQL columns and data_json
+        $existingLat = $existingStoreRow ? parseValidCoord($existingStoreRow['lat'] ?? null, -90.0, 90.0) : null;
+        $existingLng = $existingStoreRow ? parseValidCoord($existingStoreRow['lng'] ?? null, -180.0, 180.0) : null;
+        $incomingLat = parseValidCoord($store['lat'] ?? $store['latitude'] ?? null, -90.0, 90.0);
+        $incomingLng = parseValidCoord($store['lng'] ?? $store['longitude'] ?? null, -180.0, 180.0);
+        $finalLat = $incomingLat ?? $existingLat ?? parseValidCoord($mergedStore['lat'] ?? $mergedStore['latitude'] ?? null, -90.0, 90.0);
+        $finalLng = $incomingLng ?? $existingLng ?? parseValidCoord($mergedStore['lng'] ?? $mergedStore['longitude'] ?? null, -180.0, 180.0);
+        $existingRadius = ($existingStoreRow && $existingStoreRow['delivery_radius_km'] !== null && (float)$existingStoreRow['delivery_radius_km'] > 0)
+            ? (float)$existingStoreRow['delivery_radius_km']
+            : 5.0;
+        $finalRadius = isset($store['delivery_radius_km'])
+            ? parseValidRadiusKm($store['delivery_radius_km'], $existingRadius)
+            : parseValidRadiusKm($mergedStore['delivery_radius_km'] ?? $existingRadius, 5.0);
+        $finalAddress = trim((string)($mergedStore['address'] ?? ($existingStoreRow['address'] ?? '')));
+
+        $mergedStore['lat'] = $finalLat;
+        $mergedStore['lng'] = $finalLng;
+        $mergedStore['delivery_radius_km'] = $finalRadius;
+        if ($finalAddress !== '') {
+            $mergedStore['address'] = $finalAddress;
+        }
+
         $sortOrder = (int)($mergedStore['sort_order'] ?? (is_array($existingStore) ? ($existingStore['sort_order'] ?? 99) : 99));
         $stmt = $pdo->prepare("
-            INSERT INTO btk_stores (id, sort_order, data_json)
-            VALUES (:id, :sort_order, :data_json)
-            ON DUPLICATE KEY UPDATE data_json = VALUES(data_json)
+            INSERT INTO btk_stores (id, sort_order, lat, lng, address, delivery_radius_km, data_json)
+            VALUES (:id, :sort_order, :lat, :lng, :address, :radius, :data_json)
+            ON DUPLICATE KEY UPDATE
+                lat = VALUES(lat),
+                lng = VALUES(lng),
+                address = VALUES(address),
+                delivery_radius_km = VALUES(delivery_radius_km),
+                data_json = VALUES(data_json)
         ");
         $stmt->execute([
             ':id' => $id,
             ':sort_order' => $sortOrder,
+            ':lat' => $finalLat,
+            ':lng' => $finalLng,
+            ':address' => $finalAddress !== '' ? substr($finalAddress, 0, 255) : null,
+            ':radius' => $finalRadius,
             ':data_json' => json_encode($mergedStore, JSON_UNESCAPED_UNICODE),
         ]);
         echo json_encode(['ok' => true, 'id' => $id, 'store' => $mergedStore]);
@@ -3426,6 +3813,7 @@ try {
         $lat = isset($body['rider_lat']) ? (float)$body['rider_lat'] : 34.6194;
         $lng = isset($body['rider_lng']) ? (float)$body['rider_lng'] : 71.9735;
         $hdg = isset($body['rider_heading']) ? (float)$body['rider_heading'] : 0.0;
+        $locName = trim((string)($body['location_name'] ?? $body['area'] ?? ''));
         $orderId = trim((string)($body['order_id'] ?? ''));
 
         $riderTelemetryId = ($callerRole === 'vendor')
@@ -3454,15 +3842,20 @@ try {
         }
 
         $stmtR = $pdo->prepare("
-            INSERT INTO btk_rider_telemetry (id, rider_lat, rider_lng, rider_heading)
-            VALUES (:id, :lat, :lng, :hdg)
-            ON DUPLICATE KEY UPDATE rider_lat = VALUES(rider_lat), rider_lng = VALUES(rider_lng), rider_heading = VALUES(rider_heading)
+            INSERT INTO btk_rider_telemetry (id, rider_lat, rider_lng, rider_heading, location_name)
+            VALUES (:id, :lat, :lng, :hdg, :loc)
+            ON DUPLICATE KEY UPDATE
+                rider_lat = VALUES(rider_lat),
+                rider_lng = VALUES(rider_lng),
+                rider_heading = VALUES(rider_heading),
+                location_name = COALESCE(NULLIF(VALUES(location_name), ''), location_name)
         ");
         $stmtR->execute([
             ':id' => $riderTelemetryId,
             ':lat' => $lat,
             ':lng' => $lng,
             ':hdg' => $hdg,
+            ':loc' => $locName !== '' ? substr($locName, 0, 255) : null,
         ]);
 
         if ($orderId !== '') {
@@ -3471,6 +3864,7 @@ try {
                 ':lat' => $lat,
                 ':lng' => $lng,
                 ':hdg' => $hdg,
+                ':loc' => $locName !== '' ? substr($locName, 0, 255) : null,
             ]);
             $stmtOrdUpd = $pdo->prepare("SELECT data_json FROM btk_orders WHERE id = :id LIMIT 1");
             $stmtOrdUpd->execute([':id' => $orderId]);

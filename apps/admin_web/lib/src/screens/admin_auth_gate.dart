@@ -192,7 +192,7 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                     const SizedBox(height: 20),
 
                     const Text(
-                      'BATKHELA MARKETPLACE',
+                      'PARSALPANDA',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white,

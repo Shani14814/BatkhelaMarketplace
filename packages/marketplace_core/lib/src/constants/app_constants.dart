@@ -1,6 +1,6 @@
-/// Application-wide constants for Batkhela Marketplace
+/// Application-wide constants for Parsalpanda
 class AppConstants {
-  static const String appName = 'Batkhela Marketplace';
+  static const String appName = 'Parsalpanda';
   static const String currency = 'PKR';
   static const String currencySymbol = 'Rs.';
 

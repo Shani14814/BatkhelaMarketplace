@@ -83,7 +83,7 @@ class BatkhelaMarketplaceMobileApp extends StatelessWidget {
       builder: (context, _) {
         final l10n = LocaleController.instance;
         return MaterialApp(
-          title: 'Batkhela Marketplace',
+          title: 'Parsalpanda',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           locale: l10n.locale,

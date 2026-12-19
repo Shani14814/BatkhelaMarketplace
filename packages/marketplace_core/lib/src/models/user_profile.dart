@@ -103,27 +103,37 @@ class UserProfile {
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final statusStr = json['status']?.toString();
-    final isActiveParsed = json['is_active'] as bool? ??
-        (statusStr == null
-            ? true
-            : (statusStr.toLowerCase() == 'active' || statusStr.toLowerCase() == 'approved'));
+    final rawIsActive = json['is_active'];
+    bool isActiveParsed;
+    if (rawIsActive is bool) {
+      isActiveParsed = rawIsActive;
+    } else if (rawIsActive is num) {
+      isActiveParsed = rawIsActive != 0;
+    } else if (rawIsActive is String && rawIsActive.trim().isNotEmpty) {
+      final norm = rawIsActive.trim().toLowerCase();
+      isActiveParsed = norm == 'true' || norm == '1' || norm == 'yes';
+    } else {
+      isActiveParsed = statusStr == null
+          ? true
+          : (statusStr.toLowerCase() == 'active' || statusStr.toLowerCase() == 'approved');
+    }
     final rawEmail = json['email']?.toString().trim();
     final rawUsername = json['username']?.toString().trim();
     final rawStoreName = (json['store_name'] ?? json['business_name'])?.toString().trim();
     return UserProfile(
-      id: json['id'] as String,
-      phone: json['phone'] as String? ?? '',
-      fullName: json['full_name'] as String? ?? 'User',
+      id: (json['id'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      fullName: (json['full_name'] ?? 'User').toString(),
       email: (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : null,
       username: (rawUsername != null && rawUsername.isNotEmpty) ? rawUsername : null,
-      avatarUrl: json['avatar_url'] as String?,
-      role: UserRole.fromString(json['role'] as String? ?? 'customer'),
+      avatarUrl: json['avatar_url']?.toString(),
+      role: UserRole.fromString((json['role'] ?? 'customer').toString()),
       storeId: json['store_id']?.toString(),
       storeName: (rawStoreName != null && rawStoreName.isNotEmpty) ? rawStoreName : null,
       status: statusStr,
       isActive: isActiveParsed,
-      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
-      updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? '') ?? DateTime.now(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+      updatedAt: DateTime.tryParse((json['updated_at'] ?? '').toString()) ?? DateTime.now(),
     );
   }
 

@@ -32,7 +32,7 @@ void main() {
         updatedAt: DateTime.now(),
       );
 
-      AuthService.instance.updateCurrentProfile(updatedProfile);
+      await AuthService.instance.updateCurrentProfile(updatedProfile);
 
       expect(AuthService.instance.currentProfile?.fullName, 'Bilal Khan');
     });

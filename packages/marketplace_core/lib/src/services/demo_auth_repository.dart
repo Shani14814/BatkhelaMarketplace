@@ -37,11 +37,13 @@ class DemoAuthRepository implements AuthRepository {
     required String phone,
     required String token,
     String? fullName,
+    String? password,
   }) async {
     final res = await HostingerApiClient.instance.verifyPhoneOtp(
       phone: phone,
       token: token,
       fullName: fullName,
+      password: password,
     );
 
     if (res == null || res['ok'] != true || res['user'] is! Map) {
@@ -69,7 +71,7 @@ class DemoAuthRepository implements AuthRepository {
             statusStr.toLowerCase() == 'active' ||
             statusStr.toLowerCase() == 'approved');
 
-    _currentProfile = UserProfile(
+    final profile = UserProfile(
       id: userId,
       phone: userData['phone']?.toString() ?? phone,
       fullName: resolvedFullName,
@@ -83,6 +85,14 @@ class DemoAuthRepository implements AuthRepository {
       createdAt: DateTime.tryParse(userData['created_at']?.toString() ?? '') ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
+
+    // Persist session BEFORE notifying listeners so AuthGate never races disk writes
+    await HostingerApiClient.instance.persistSession(
+      token: jwtToken ?? HostingerApiClient.instance.authToken,
+      profile: profile,
+    );
+
+    _currentProfile = profile;
     _authStateController.add(_currentProfile);
     return _currentProfile;
   }

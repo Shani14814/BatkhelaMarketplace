@@ -65,7 +65,7 @@ class _CustomerProfileSetupScreenState extends State<CustomerProfileSetupScreen>
       updatedAt: DateTime.now(),
     );
 
-    AuthService.instance.updateCurrentProfile(updatedProfile);
+    await AuthService.instance.updateCurrentProfile(updatedProfile);
 
     try {
       await HostingerApiClient.instance.saveUser({

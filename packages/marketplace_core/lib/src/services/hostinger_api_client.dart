@@ -98,16 +98,23 @@ class HostingerApiClient {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString(_prefTokenKey);
+      try {
+        await prefs.reload();
+      } catch (_) {}
+      final token = prefs.getString(_prefTokenKey)?.trim();
       final profileJson = prefs.getString(_prefProfileKey);
 
       UserProfile? profile;
       if (profileJson != null && profileJson.isNotEmpty) {
-        final decoded = jsonDecode(profileJson);
-        if (decoded is Map<String, dynamic>) {
-          profile = UserProfile.fromJson(decoded);
-        } else if (decoded is Map) {
-          profile = UserProfile.fromJson(Map<String, dynamic>.from(decoded));
+        try {
+          final decoded = jsonDecode(profileJson);
+          if (decoded is Map<String, dynamic>) {
+            profile = UserProfile.fromJson(decoded);
+          } else if (decoded is Map) {
+            profile = UserProfile.fromJson(Map<String, dynamic>.from(decoded));
+          }
+        } catch (e) {
+          debugPrint('HostingerApiClient.restorePersistedSession profile parse error: $e');
         }
       }
 
@@ -118,7 +125,7 @@ class HostingerApiClient {
           _adminToken = token;
         }
       }
-      return (token: token, profile: profile);
+      return (token: (token != null && token.isNotEmpty) ? token : null, profile: profile);
     } catch (e) {
       debugPrint('HostingerApiClient.restorePersistedSession skipped: $e');
       return (token: null, profile: null);
@@ -400,8 +407,8 @@ class HostingerApiClient {
     return res != null && res['ok'] == true;
   }
 
-  /// Update order status in MySQL (Protected by RBAC & valid transitions)
-  Future<bool> updateOrderStatus(
+  /// Update order status / assign rider in MySQL and return full decoded response
+  Future<Map<String, dynamic>?> updateOrderStatusWithResult(
     String orderId,
     OrderStatus status, {
     double? riderLat,
@@ -409,11 +416,15 @@ class HostingerApiClient {
     double? riderHeading,
     String? assignedRiderId,
     String? assignedRiderName,
+    String? riderPhone,
     String? deliveryAssignmentType,
     String? proofType,
     String? proofPhotoUrl,
   }) async {
-    if (isTestEnvironment) return false;
+    _lastError = null;
+    if (isTestEnvironment) {
+      return {'ok': true, 'id': orderId, 'status': status.toDbString()};
+    }
     try {
       final payload = <String, dynamic>{
         'id': orderId,
@@ -422,9 +433,20 @@ class HostingerApiClient {
       if (riderLat != null) payload['rider_lat'] = riderLat;
       if (riderLng != null) payload['rider_lng'] = riderLng;
       if (riderHeading != null) payload['rider_heading'] = riderHeading;
-      if (assignedRiderId != null) payload['assigned_rider_id'] = assignedRiderId;
-      if (assignedRiderName != null) payload['assigned_rider_name'] = assignedRiderName;
-      if (deliveryAssignmentType != null) payload['delivery_assignment_type'] = deliveryAssignmentType;
+      if (assignedRiderId != null && assignedRiderId.isNotEmpty) {
+        payload['assigned_rider_id'] = assignedRiderId;
+        payload['rider_id'] = assignedRiderId;
+      }
+      if (assignedRiderName != null && assignedRiderName.isNotEmpty) {
+        payload['assigned_rider_name'] = assignedRiderName;
+        payload['rider_name'] = assignedRiderName;
+      }
+      if (riderPhone != null && riderPhone.isNotEmpty) {
+        payload['rider_phone'] = riderPhone;
+      }
+      if (deliveryAssignmentType != null && deliveryAssignmentType.isNotEmpty) {
+        payload['delivery_assignment_type'] = deliveryAssignmentType;
+      }
       if (proofType != null) payload['proof_type'] = proofType;
       if (proofPhotoUrl != null) payload['proof_photo_url'] = proofPhotoUrl;
 
@@ -434,12 +456,55 @@ class HostingerApiClient {
             headers: _buildAuthHeaders(json: true),
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 8));
-      return response.statusCode == 200;
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map<String, dynamic> &&
+          decoded['ok'] == true) {
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString() ?? 'Order update failed (${response.statusCode})';
+        return decoded;
+      }
+      _lastError = 'Order update failed (${response.statusCode})';
+      return null;
     } catch (e) {
+      _lastError = 'Unable to connect to server. Please check your internet connection.';
       debugPrint('HostingerApiClient.updateOrderStatus error: $e');
-      return false;
+      return null;
     }
+  }
+
+  /// Update order status in MySQL (Protected by RBAC & valid transitions)
+  Future<bool> updateOrderStatus(
+    String orderId,
+    OrderStatus status, {
+    double? riderLat,
+    double? riderLng,
+    double? riderHeading,
+    String? assignedRiderId,
+    String? assignedRiderName,
+    String? riderPhone,
+    String? deliveryAssignmentType,
+    String? proofType,
+    String? proofPhotoUrl,
+  }) async {
+    if (isTestEnvironment) return true;
+    final res = await updateOrderStatusWithResult(
+      orderId,
+      status,
+      riderLat: riderLat,
+      riderLng: riderLng,
+      riderHeading: riderHeading,
+      assignedRiderId: assignedRiderId,
+      assignedRiderName: assignedRiderName,
+      riderPhone: riderPhone,
+      deliveryAssignmentType: deliveryAssignmentType,
+      proofType: proofType,
+      proofPhotoUrl: proofPhotoUrl,
+    );
+    return res != null && res['ok'] == true;
   }
 
   /// Update Rider's real-time GPS location in MySQL (keyed per rider/order, Authenticated)
@@ -718,8 +783,10 @@ class HostingerApiClient {
     required String phone,
     required String token,
     String? fullName,
+    String? password,
   }) async {
     final cleanFullName = fullName?.trim();
+    final cleanPassword = password;
     if (isTestEnvironment) {
       if (token == 'invalid' || token.trim().length < 4) {
         return {
@@ -729,6 +796,7 @@ class HostingerApiClient {
         };
       }
       const mockJwt = 'test_jwt_header.test_jwt_payload.test_jwt_signature';
+      setAuthToken(mockJwt);
       return {
         'ok': true,
         'verified': true,
@@ -755,6 +823,7 @@ class HostingerApiClient {
               'phone': phone,
               'token': token,
               if (cleanFullName != null && cleanFullName.isNotEmpty) 'full_name': cleanFullName,
+              if (cleanPassword != null && cleanPassword.isNotEmpty) 'password': cleanPassword,
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -767,10 +836,73 @@ class HostingerApiClient {
           }
           return decoded;
         }
+        _lastError = decoded['error']?.toString();
         return decoded;
       }
     } catch (e) {
+      _lastError = e.toString();
       debugPrint('HostingerApiClient.verifyPhoneOtp error: $e');
+    }
+    return null;
+  }
+
+  /// Sign in an existing Customer using Phone or Email + Password, returning 90-day JWT
+  Future<Map<String, dynamic>?> customerLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    _lastError = null;
+    if (isTestEnvironment) {
+      if (password.length < 6) {
+        return {
+          'ok': false,
+          'error': 'Invalid phone/email or password',
+          'code': 'INVALID_CREDENTIALS',
+        };
+      }
+      const mockJwt = 'test_customer_jwt_header.test_customer_jwt_payload.test_sig';
+      setAuthToken(mockJwt);
+      return {
+        'ok': true,
+        'token': mockJwt,
+        'expires_in': 7776000,
+        'user': {
+          'id': 'user-customer-test',
+          'phone': identifier.contains('@') ? '+923451234567' : identifier,
+          if (identifier.contains('@')) 'email': identifier,
+          'full_name': 'Batkhela Customer',
+          'role': 'customer',
+          'status': 'active',
+          'is_active': true,
+        },
+      };
+    }
+    try {
+      final response = await http
+          .post(
+            _buildUri('customer_login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode == 200 && decoded['ok'] == true) {
+          final jwtToken = decoded['token']?.toString();
+          if (jwtToken != null && jwtToken.isNotEmpty) {
+            setAuthToken(jwtToken);
+          }
+          return decoded;
+        }
+        _lastError = decoded['error']?.toString() ?? 'Invalid phone/email or password';
+        return decoded;
+      }
+    } catch (e) {
+      _lastError = 'Unable to connect to server. Please check your internet connection.';
+      debugPrint('HostingerApiClient.customerLogin error: $e');
     }
     return null;
   }

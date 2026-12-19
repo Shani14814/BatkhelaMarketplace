@@ -133,6 +133,8 @@ class MarketplaceOrder {
   final double? riderHeading;
   final String? assignedRiderId;
   final String? assignedRiderName;
+  final String? riderPhone;
+  final DateTime? assignedAt;
   final String? deliveryAssignmentType; // 'vendor_self' or 'rider'
   final String? customerNotes;
   final List<OrderItem> items;
@@ -161,6 +163,8 @@ class MarketplaceOrder {
     this.riderHeading,
     this.assignedRiderId,
     this.assignedRiderName,
+    this.riderPhone,
+    this.assignedAt,
     this.deliveryAssignmentType,
     this.customerNotes,
     this.items = const [],
@@ -182,6 +186,8 @@ class MarketplaceOrder {
     double? riderHeading,
     String? assignedRiderId,
     String? assignedRiderName,
+    String? riderPhone,
+    DateTime? assignedAt,
     String? deliveryAssignmentType,
   }) {
     return MarketplaceOrder(
@@ -207,6 +213,8 @@ class MarketplaceOrder {
       riderHeading: riderHeading ?? this.riderHeading,
       assignedRiderId: assignedRiderId ?? this.assignedRiderId,
       assignedRiderName: assignedRiderName ?? this.assignedRiderName,
+      riderPhone: riderPhone ?? this.riderPhone,
+      assignedAt: assignedAt ?? this.assignedAt,
       deliveryAssignmentType: deliveryAssignmentType ?? this.deliveryAssignmentType,
       customerNotes: customerNotes,
       items: items,
@@ -222,33 +230,39 @@ class MarketplaceOrder {
                 .map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map)))
                 .toList()
             : const <OrderItem>[];
+    final rawRiderId = (json['assigned_rider_id'] ?? json['rider_id'])?.toString().trim();
+    final rawRiderName = (json['assigned_rider_name'] ?? json['rider_name'])?.toString().trim();
+    final rawRiderPhone = json['rider_phone']?.toString().trim();
+    final rawAssignedAt = json['assigned_at']?.toString();
     return MarketplaceOrder(
-      id: json['id'] as String,
+      id: (json['id'] ?? '').toString(),
       orderNumber: (json['order_number'] as num?)?.toInt(),
-      customerId: json['customer_id'] as String,
-      vendorId: json['vendor_id'] as String,
+      customerId: (json['customer_id'] ?? '').toString(),
+      vendorId: (json['vendor_id'] ?? '').toString(),
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       deliveryFee: (json['delivery_fee'] as num?)?.toDouble() ?? 0.0,
       platformFee: (json['platform_fee'] as num?)?.toDouble() ?? 0.0,
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
-      status: OrderStatus.fromString(json['status'] as String? ?? 'placed'),
-      paymentMethod: json['payment_method'] as String? ?? 'jazzcash',
-      paymentStatus: json['payment_status'] as String? ?? 'pending_verification',
-      paymentTid: json['payment_tid'] as String?,
-      paymentProofUrl: json['payment_proof_url'] as String?,
+      status: OrderStatus.fromString((json['status'] ?? 'placed').toString()),
+      paymentMethod: (json['payment_method'] ?? 'jazzcash').toString(),
+      paymentStatus: (json['payment_status'] ?? 'pending_verification').toString(),
+      paymentTid: json['payment_tid']?.toString(),
+      paymentProofUrl: json['payment_proof_url']?.toString(),
       distanceKm: (json['distance_km'] as num?)?.toDouble(),
-      deliveryAddress: json['delivery_address'] as String? ?? '',
+      deliveryAddress: (json['delivery_address'] ?? '').toString(),
       deliveryLat: (json['delivery_lat'] as num?)?.toDouble(),
       deliveryLng: (json['delivery_lng'] as num?)?.toDouble(),
       riderLat: (json['rider_lat'] as num?)?.toDouble(),
       riderLng: (json['rider_lng'] as num?)?.toDouble(),
       riderHeading: (json['rider_heading'] as num?)?.toDouble(),
-      assignedRiderId: json['assigned_rider_id'] as String?,
-      assignedRiderName: json['assigned_rider_name'] as String?,
-      deliveryAssignmentType: json['delivery_assignment_type'] as String?,
-      customerNotes: json['customer_notes'] as String?,
+      assignedRiderId: (rawRiderId != null && rawRiderId.isNotEmpty) ? rawRiderId : null,
+      assignedRiderName: (rawRiderName != null && rawRiderName.isNotEmpty) ? rawRiderName : null,
+      riderPhone: (rawRiderPhone != null && rawRiderPhone.isNotEmpty) ? rawRiderPhone : null,
+      assignedAt: rawAssignedAt != null ? DateTime.tryParse(rawAssignedAt) : null,
+      deliveryAssignmentType: json['delivery_assignment_type']?.toString(),
+      customerNotes: json['customer_notes']?.toString(),
       items: parsedItems,
-      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
     );
   }
 
@@ -275,7 +289,11 @@ class MarketplaceOrder {
       'rider_lng': riderLng,
       'rider_heading': riderHeading,
       'assigned_rider_id': assignedRiderId,
+      if (assignedRiderId != null) 'rider_id': assignedRiderId,
       'assigned_rider_name': assignedRiderName,
+      if (assignedRiderName != null) 'rider_name': assignedRiderName,
+      if (riderPhone != null) 'rider_phone': riderPhone,
+      if (assignedAt != null) 'assigned_at': assignedAt!.toIso8601String(),
       'delivery_assignment_type': deliveryAssignmentType,
       'customer_notes': customerNotes,
       'items': items.map((i) => i.toJson()).toList(),

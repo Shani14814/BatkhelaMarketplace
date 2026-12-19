@@ -186,6 +186,16 @@ class LiveSyncController extends ChangeNotifier {
         }
       }
 
+      // Sync real approved riders for Vendors so they can assign registered riders
+      final rawRiders = state['riders'];
+      if (rawRiders is List &&
+          isRealAccount &&
+          (activeProfile.role == UserRole.vendor ||
+              activeProfile.role == UserRole.admin ||
+              activeProfile.role == UserRole.superAdmin)) {
+        VendorDemoController.instance.applySyncedRiders(rawRiders);
+      }
+
       // 3. Parse Live Rider Telemetry if present
       final rawTelemetry = state['rider_telemetry'];
       if (rawTelemetry is Map) {
@@ -230,11 +240,17 @@ class LiveSyncController extends ChangeNotifier {
               rCtrl.liveRiderLat = ord.riderLat!;
               rCtrl.liveRiderLng = ord.riderLng!;
             }
+            final isDirectlyAssignedToMe = isRealAccount &&
+                activeProfile.role == UserRole.rider &&
+                ord.assignedRiderId != null &&
+                ord.assignedRiderId == activeProfile.id;
             final mappedStage = ord.status == OrderStatus.delivered
                 ? DeliveryStage.delivered
                 : (ord.status == OrderStatus.outForDelivery
                     ? DeliveryStage.onTheWay
-                    : DeliveryStage.offered);
+                    : (isDirectlyAssignedToMe
+                        ? DeliveryStage.accepted
+                        : DeliveryStage.offered));
 
             final existingIdx = rCtrl.assignments.indexWhere((a) => a.orderId == ord.id);
             if (existingIdx != -1) {
@@ -243,6 +259,9 @@ class LiveSyncController extends ChangeNotifier {
               } else if (ord.status == OrderStatus.outForDelivery &&
                   rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
                 rCtrl.assignments[existingIdx].stage = DeliveryStage.onTheWay;
+              } else if (isDirectlyAssignedToMe &&
+                  rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
+                rCtrl.assignments[existingIdx].stage = DeliveryStage.accepted;
               }
             } else if (ord.status == OrderStatus.placed ||
                 ord.status == OrderStatus.accepted ||

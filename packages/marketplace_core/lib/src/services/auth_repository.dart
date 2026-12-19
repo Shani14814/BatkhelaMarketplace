@@ -25,6 +25,7 @@ abstract class AuthRepository {
     required String phone,
     required String token,
     String? fullName,
+    String? password,
   });
 
   /// Sign in with Email & Password

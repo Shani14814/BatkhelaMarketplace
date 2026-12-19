@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:marketplace_core/marketplace_core.dart';
@@ -16,13 +17,14 @@ void main() {
     );
   });
 
-  testWidgets('App launch renders AuthGate with phone entry and demo mode switch', (WidgetTester tester) async {
+  testWidgets('App launch renders AuthGate with Sign In / Create Account tabs and demo mode switch', (WidgetTester tester) async {
     await AuthService.instance.signOut();
     await tester.pumpWidget(const BatkhelaMarketplaceMobileApp());
     await tester.pumpAndSettle();
 
     expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
-    expect(find.text('Send Email Verification Code'), findsOneWidget);
+    expect(find.byKey(const Key('customer_tab_signin')), findsOneWidget);
+    expect(find.byKey(const Key('customer_tab_signup')), findsOneWidget);
     final demoBtn = find.text('Switch to Demo Testing Mode (Role Selector)');
     expect(demoBtn, findsOneWidget);
 

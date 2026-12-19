@@ -408,26 +408,79 @@ class VendorDemoController extends ChangeNotifier {
     ),
   ];
 
-  // Order Lifecycle Transitions
-  void acceptOrder(String orderId) {
-    _updateOrderStatus(orderId, OrderStatus.accepted);
+  // Real approved riders synced from backend action=state
+  bool _hasSyncedLiveRiders = false;
+  final List<DemoRiderApplication> liveApprovedRiders = [];
+
+  /// Order ID currently awaiting a backend status/assignment update (for UI spinner)
+  String? updatingOrderId;
+
+  /// Riders eligible for order dispatch (uses real MySQL approved riders for real vendor accounts)
+  List<DemoRiderApplication> get assignableRiders {
+    final profile = AuthService.instance.currentProfile;
+    final isRealVendor = profile != null && !profile.id.startsWith('demo-role-');
+    if (isRealVendor || _hasSyncedLiveRiders) {
+      return List<DemoRiderApplication>.unmodifiable(liveApprovedRiders);
+    }
+    return riderApplications
+        .where((r) => r.status == RiderApplicationStatus.approved)
+        .toList();
   }
 
-  void rejectOrder(String orderId) {
-    _updateOrderStatus(orderId, OrderStatus.cancelled);
+  /// Syncs real approved riders returned by action=state for authenticated Vendors
+  void applySyncedRiders(List<dynamic> rawRiders) {
+    _hasSyncedLiveRiders = true;
+    final parsed = <DemoRiderApplication>[];
+    for (final item in rawRiders) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final id = (map['id'] ?? '').toString().trim();
+      if (id.isEmpty) continue;
+      final name = (map['full_name'] ?? map['name'] ?? 'Batkhela Rider').toString().trim();
+      final phone = (map['phone'] ?? '').toString().trim();
+      final vehicleType = (map['vehicle_type'] ?? 'Motorcycle').toString().trim();
+      final vehicleModel = (map['vehicle_model'] ?? '').toString().trim();
+      final vehicleLabel = vehicleModel.isNotEmpty && !vehicleType.contains(vehicleModel)
+          ? '$vehicleType • $vehicleModel'
+          : vehicleType;
+      parsed.add(
+        DemoRiderApplication(
+          id: id,
+          name: name.isNotEmpty ? name : 'Batkhela Rider',
+          phone: phone,
+          vehicleType: vehicleLabel,
+          cnic: '',
+          rating: 4.9,
+          completedDeliveries: 0,
+          status: RiderApplicationStatus.approved,
+        ),
+      );
+    }
+    liveApprovedRiders
+      ..clear()
+      ..addAll(parsed);
   }
 
-  void startPreparing(String orderId) {
-    _updateOrderStatus(orderId, OrderStatus.preparing);
+  // Order Lifecycle Transitions (awaited against live backend API)
+  Future<String?> acceptOrder(String orderId) {
+    return _updateOrderStatus(orderId, OrderStatus.accepted);
   }
 
-  void markReadyForPickup(String orderId) {
-    _updateOrderStatus(orderId, OrderStatus.readyForPickup);
+  Future<String?> rejectOrder(String orderId) {
+    return _updateOrderStatus(orderId, OrderStatus.cancelled);
+  }
+
+  Future<String?> startPreparing(String orderId) {
+    return _updateOrderStatus(orderId, OrderStatus.preparing);
+  }
+
+  Future<String?> markReadyForPickup(String orderId) {
+    return _updateOrderStatus(orderId, OrderStatus.readyForPickup);
   }
 
   /// Vendor assigns the ready order to HIMSELF ("Khud Le Jayein / Vendor Self-Delivery")
   /// and starts Out for Delivery with live GPS broadcast to Customer!
-  Future<void> assignOrderToVendorSelf(String orderId) async {
+  Future<String?> assignOrderToVendorSelf(String orderId) async {
     double lat = RiderDemoController.instance.liveRiderLat;
     double lng = RiderDemoController.instance.liveRiderLng;
     final gps = await HostingerApiClient.instance.getCurrentDeviceGps();
@@ -439,7 +492,7 @@ class VendorDemoController extends ChangeNotifier {
     }
 
     final selfDisplayName = '${store.name} (Vendor Self-Delivery)';
-    _updateOrderStatus(
+    final err = await _updateOrderStatus(
       orderId,
       OrderStatus.outForDelivery,
       riderLat: lat,
@@ -448,28 +501,36 @@ class VendorDemoController extends ChangeNotifier {
       assignedRiderName: selfDisplayName,
       deliveryAssignmentType: 'vendor_self',
     );
-    unawaited(
-      HostingerApiClient.instance.updateRiderLocation(
-        orderId: orderId,
-        riderLat: lat,
-        riderLng: lng,
-      ),
-    );
+    if (err == null) {
+      unawaited(
+        HostingerApiClient.instance.updateRiderLocation(
+          orderId: orderId,
+          riderLat: lat,
+          riderLng: lng,
+        ),
+      );
+    }
+    return err;
   }
 
-  /// Vendor assigns the ready order to a specific Rider from the Batkhela Rider Network
-  void assignOrderToRider(
+  /// Vendor assigns the order to a specific Rider (or broadcasts to available riders)
+  Future<String?> assignOrderToRider(
     String orderId, {
     required String riderId,
     required String riderName,
-  }) {
-    _updateOrderStatus(
+    String? riderPhone,
+  }) async {
+    final err = await _updateOrderStatus(
       orderId,
       OrderStatus.readyForPickup,
       assignedRiderId: riderId,
-      assignedRiderName: '$riderName (Assigned Rider)',
+      assignedRiderName: riderName,
+      riderPhone: riderPhone,
       deliveryAssignmentType: 'rider',
     );
+    if (err != null) {
+      return err;
+    }
 
     final ordIndex = orders.indexWhere((o) => o.id == orderId);
     if (ordIndex != -1) {
@@ -506,6 +567,7 @@ class VendorDemoController extends ChangeNotifier {
       }
       rCtrl.notifyListeners();
     }
+    return null;
   }
 
   /// Broadcast Vendor's live GPS while Vendor is personally delivering the order
@@ -534,8 +596,8 @@ class VendorDemoController extends ChangeNotifier {
   }
 
   /// Vendor completes delivery and marks order Delivered
-  void markOrderDeliveredByVendor(String orderId) {
-    _updateOrderStatus(orderId, OrderStatus.delivered);
+  Future<String?> markOrderDeliveredByVendor(String orderId) {
+    return _updateOrderStatus(orderId, OrderStatus.delivered);
   }
 
   /// Verify or reject digital payment proof for an order
@@ -561,42 +623,72 @@ class VendorDemoController extends ChangeNotifier {
     return true;
   }
 
-  void _updateOrderStatus(
+  Future<String?> _updateOrderStatus(
     String orderId,
     OrderStatus newStatus, {
     double? riderLat,
     double? riderLng,
     String? assignedRiderId,
     String? assignedRiderName,
+    String? riderPhone,
     String? deliveryAssignmentType,
-  }) {
+  }) async {
     final index = orders.indexWhere((o) => o.id == orderId);
-    if (index != -1) {
-      final old = orders[index];
-      final updated = old.copyWith(
-        status: newStatus,
+    if (index == -1) return 'Order not found';
+    final old = orders[index];
+
+    updatingOrderId = orderId;
+    notifyListeners();
+
+    try {
+      final res = await HostingerApiClient.instance.updateOrderStatusWithResult(
+        orderId,
+        newStatus,
         riderLat: riderLat,
         riderLng: riderLng,
-        assignedRiderId: assignedRiderId,
-        assignedRiderName: assignedRiderName,
-        deliveryAssignmentType: deliveryAssignmentType,
+        assignedRiderId: assignedRiderId ?? old.assignedRiderId,
+        assignedRiderName: assignedRiderName ?? old.assignedRiderName,
+        riderPhone: riderPhone ?? old.riderPhone,
+        deliveryAssignmentType: deliveryAssignmentType ?? old.deliveryAssignmentType,
       );
-      orders[index] = updated;
+
+      if (!HostingerApiClient.instance.isTestEnvironment &&
+          (res == null || res['ok'] != true)) {
+        return res?['error']?.toString() ??
+            HostingerApiClient.instance.lastError ??
+            'Failed to update order on server';
+      }
+
+      MarketplaceOrder updated;
+      if (res != null && res['order'] is Map) {
+        updated = MarketplaceOrder.fromJson(
+          Map<String, dynamic>.from(res['order'] as Map),
+        );
+      } else {
+        updated = old.copyWith(
+          status: newStatus,
+          riderLat: riderLat,
+          riderLng: riderLng,
+          assignedRiderId: assignedRiderId,
+          assignedRiderName: assignedRiderName,
+          riderPhone: riderPhone,
+          assignedAt: assignedRiderId != null ? DateTime.now() : null,
+          deliveryAssignmentType: deliveryAssignmentType,
+        );
+      }
+
+      final liveIdx = orders.indexWhere((o) => o.id == orderId);
+      if (liveIdx != -1) {
+        orders[liveIdx] = updated;
+      }
 
       final cIdx = CustomerDemoData.demoOrders.indexWhere((o) => o.id == orderId);
       if (cIdx != -1) {
         CustomerDemoData.demoOrders[cIdx] = updated;
       }
-
-      HostingerApiClient.instance.updateOrderStatus(
-        orderId,
-        newStatus,
-        riderLat: riderLat,
-        riderLng: riderLng,
-        assignedRiderId: assignedRiderId ?? updated.assignedRiderId,
-        assignedRiderName: assignedRiderName ?? updated.assignedRiderName,
-        deliveryAssignmentType: deliveryAssignmentType ?? updated.deliveryAssignmentType,
-      );
+      return null;
+    } finally {
+      updatingOrderId = null;
       notifyListeners();
     }
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_app/src/screens/auth/auth_gate.dart';
 import 'package:mobile_app/src/screens/auth/phone_login_screen.dart';
 import 'package:mobile_app/src/screens/auth/partner_auth_screen.dart';
@@ -20,6 +21,8 @@ void main() {
   });
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    HostingerApiClient.instance.allowPersistenceInTests = false;
     LocaleController.instance.resetForTesting();
     AuthService.instance.initialize(
       repository: DemoAuthRepository(),
@@ -28,6 +31,7 @@ void main() {
   });
 
   tearDown(() async {
+    HostingerApiClient.instance.allowPersistenceInTests = false;
     LocaleController.instance.resetForTesting();
     await MarketplaceDataService.instance.riderLocationTracker.stopTracking();
   });
@@ -40,28 +44,73 @@ void main() {
   }
 
   group('Mobile Authentication Flow Widget Tests', () {
-    testWidgets('AuthGate shows PhoneLoginScreen when unauthenticated', (tester) async {
+    testWidgets('AuthGate shows PhoneLoginScreen with Sign In / Create Account tabs when unauthenticated', (tester) async {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const AuthGate()));
       await tester.pumpAndSettle();
 
       expect(find.byType(PhoneLoginScreen), findsOneWidget);
       expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
-      expect(find.text('Send Email Verification Code'), findsOneWidget);
+      expect(find.byKey(const Key('customer_tab_signin')), findsOneWidget);
+      expect(find.byKey(const Key('customer_tab_signup')), findsOneWidget);
+      expect(find.text('Sign in with Email OTP instead'), findsOneWidget);
     });
 
-    testWidgets('PhoneLoginScreen validates required email, passes full name, and navigates to OtpVerificationScreen', (tester) async {
+    testWidgets('Persisted customer session restores directly into CustomerHomeScreen across app restart', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      HostingerApiClient.instance.allowPersistenceInTests = true;
+
+      // 1. Customer signs in with phone + password (persists 90-day JWT + profile)
+      final loggedIn = await AuthService.instance.customerLogin(
+        identifier: '+923451234567',
+        password: 'secret123',
+      );
+      expect(loggedIn, isNotNull);
+      expect(loggedIn!.role, UserRole.customer);
+
+      // 2. Simulate full app close & cold restart (fresh DemoAuthRepository, cleared in-memory token)
+      HostingerApiClient.instance.setAuthToken(null);
+      AuthService.instance.initialize(
+        repository: DemoAuthRepository(),
+        isDemoMode: true,
+      );
+      expect(AuthService.instance.isAuthenticated, isFalse);
+
+      // 3. Restore persisted session at app startup
+      final restored = await AuthService.instance.restoreSession(verifyWithServer: false);
+      expect(restored, isNotNull);
+      expect(restored!.role, UserRole.customer);
+      expect(HostingerApiClient.instance.authToken, isNotNull);
+
+      // 4. Mount AuthGate and verify it opens CustomerHomeScreen directly (NOT PhoneLoginScreen)
+      await tester.pumpWidget(buildTestApp(const AuthGate()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(CustomerHomeScreen), findsOneWidget);
+      expect(find.byType(PhoneLoginScreen), findsNothing);
+    });
+
+    testWidgets('PhoneLoginScreen Create Account tab validates fields and navigates to OtpVerificationScreen', (tester) async {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
-      await tester.enterText(find.byKey(const Key('login_phone_field')), '3451234567');
+      // Switch to Create Account tab
+      await tester.tap(find.byKey(const Key('customer_tab_signup')));
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byKey(const Key('login_name_field')), 'Zeeshan Khan');
-      await tester.tap(find.text('Send Email Verification Code'));
+      await tester.enterText(find.byKey(const Key('login_phone_field')), '3451234567');
+      final submitBtn = find.byKey(const Key('customer_signup_submit_btn'));
+      await tester.ensureVisible(submitBtn);
+      await tester.tap(submitBtn);
       await tester.pump();
       expect(find.text('Please enter a valid email address to receive your verification code'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('login_email_field')), 'customer@batkhela.pk');
-      await tester.tap(find.text('Send Email Verification Code'));
+      await tester.enterText(find.byKey(const Key('login_password_field')), 'pass1234');
+      await tester.ensureVisible(submitBtn);
+      await tester.tap(submitBtn);
       await tester.pumpAndSettle();
 
       expect(find.byType(OtpVerificationScreen), findsOneWidget);
@@ -73,7 +122,9 @@ void main() {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
-      await tester.tap(find.text('Merchant Login / Join'));
+      final merchantBtn = find.text('Merchant Login / Join');
+      await tester.ensureVisible(merchantBtn);
+      await tester.tap(merchantBtn);
       await tester.pumpAndSettle();
 
       expect(find.byType(PartnerAuthScreen), findsOneWidget);
@@ -81,7 +132,7 @@ void main() {
       expect(find.text('Create Account'), findsOneWidget);
     });
 
-    testWidgets('LocaleController updates PhoneLoginScreen labels to Urdu cleanly', (tester) async {
+    testWidgets('LocaleController updates PhoneLoginScreen Email OTP labels to Urdu cleanly', (tester) async {
       await AuthService.instance.signOut();
       await tester.pumpWidget(
         AnimatedBuilder(
@@ -96,6 +147,9 @@ void main() {
           ),
         ),
       );
+
+      await tester.tap(find.byKey(const Key('customer_signin_otp_toggle_btn')));
+      await tester.pumpAndSettle();
 
       expect(find.text('Send Email Verification Code'), findsOneWidget);
       await LocaleController.instance.setLocale(const Locale('ur', 'PK'), persist: false);

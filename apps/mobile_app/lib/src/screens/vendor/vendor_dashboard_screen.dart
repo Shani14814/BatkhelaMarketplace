@@ -769,7 +769,29 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
     );
   }
 
+  void _showOrderActionFeedback(BuildContext context, String? error, String successMessage, {Color? successColor}) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: error != null ? AppColors.error : (successColor ?? AppColors.success),
+        content: Text(error ?? successMessage),
+      ),
+    );
+  }
+
   Widget _buildInlineActionButtons(BuildContext context, MarketplaceOrder order) {
+    final ctrl = VendorDemoController.instance;
+    if (ctrl.updatingOrderId == order.id) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.primary),
+        ),
+      );
+    }
+
     if (order.status == OrderStatus.placed) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -781,11 +803,10 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              VendorDemoController.instance.rejectOrder(order.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Order Rejected.')),
-              );
+            onPressed: () async {
+              final err = await ctrl.rejectOrder(order.id);
+              if (!context.mounted) return;
+              _showOrderActionFeedback(context, err, 'Order Rejected.');
             },
             child: const Text('Reject', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ),
@@ -798,32 +819,48 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              VendorDemoController.instance.acceptOrder(order.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Order Accepted! Kitchen preparing.')),
-              );
+            onPressed: () async {
+              final err = await ctrl.acceptOrder(order.id);
+              if (!context.mounted) return;
+              _showOrderActionFeedback(context, err, 'Order Accepted! Kitchen preparing.');
             },
             child: const Text('Accept', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ),
         ],
       );
     } else if (order.status == OrderStatus.accepted) {
-      return ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.indigo,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-        onPressed: () {
-          VendorDemoController.instance.startPreparing(order.id);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Order is now cooking in kitchen!')),
-          );
-        },
-        child: const Text('Start Cooking', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+      return Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        alignment: WrapAlignment.end,
+        children: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.indigo,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              final err = await ctrl.startPreparing(order.id);
+              if (!context.mounted) return;
+              _showOrderActionFeedback(context, err, 'Order is now cooking in kitchen!');
+            },
+            child: const Text('Start Cooking', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.primary),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => _showDeliveryAssignmentSheet(context, order),
+            icon: const Icon(Icons.two_wheeler_rounded, size: 15),
+            label: const Text('Assign Rider', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+          ),
+        ],
       );
     } else if (order.status == OrderStatus.preparing) {
       return Wrap(
@@ -839,11 +876,10 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              VendorDemoController.instance.markReadyForPickup(order.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Order marked Ready! Choose Self-Delivery or Rider.')),
-              );
+            onPressed: () async {
+              final err = await ctrl.markReadyForPickup(order.id);
+              if (!context.mounted) return;
+              _showOrderActionFeedback(context, err, 'Order marked Ready! Choose Self-Delivery or Rider.');
             },
             child: const Text('Mark Ready', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ),
@@ -862,6 +898,59 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
         ],
       );
     } else if (order.status == OrderStatus.readyForPickup) {
+      final hasAssignedRider = order.assignedRiderId != null &&
+          order.assignedRiderId!.trim().isNotEmpty &&
+          order.deliveryAssignmentType != 'vendor_self';
+
+      if (hasAssignedRider) {
+        return Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.success.withAlpha(24),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.success.withAlpha(90)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 15),
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 165),
+                    child: Text(
+                      'Rider Assigned: ${order.assignedRiderName ?? 'Rider'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF047857),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => _showDeliveryAssignmentSheet(context, order),
+              child: const Text('Change', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        );
+      }
+
       return Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -876,13 +965,13 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () async {
-              await VendorDemoController.instance.assignOrderToVendorSelf(order.id);
+              final err = await ctrl.assignOrderToVendorSelf(order.id);
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  backgroundColor: Color(0xFFC8102E),
-                  content: Text('Assigned to Vendor Self-Delivery! Your live GPS is now broadcasting to Customer.'),
-                ),
+              _showOrderActionFeedback(
+                context,
+                err,
+                'Assigned to Vendor Self-Delivery! Your live GPS is now broadcasting to Customer.',
+                successColor: const Color(0xFFC8102E),
               );
             },
             icon: const Icon(Icons.storefront_rounded, size: 15),
@@ -915,7 +1004,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () async {
-              await VendorDemoController.instance.broadcastVendorSelfDeliveryGps(order.id);
+              await ctrl.broadcastVendorSelfDeliveryGps(order.id);
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Live GPS location updated on Customer Map!')),
@@ -932,14 +1021,10 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              VendorDemoController.instance.markOrderDeliveredByVendor(order.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  backgroundColor: AppColors.success,
-                  content: Text('Order Marked as Delivered!'),
-                ),
-              );
+            onPressed: () async {
+              final err = await ctrl.markOrderDeliveredByVendor(order.id);
+              if (!context.mounted) return;
+              _showOrderActionFeedback(context, err, 'Order Marked as Delivered!');
             },
             icon: const Icon(Icons.check_circle_outline, size: 15),
             label: const Text('Delivered', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
@@ -950,178 +1035,286 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
     return const Icon(Icons.chevron_right, color: AppColors.textTertiary);
   }
 
-  /// Modal Sheet allowing Vendor to assign the ready order to HIMSELF ("Khud Le Jayein / Self-Delivery")
-  /// OR assign it to a Rider from the Batkhela Rider Network.
+  /// Modal Sheet allowing Vendor to assign the order to HIMSELF ("Khud Le Jayein / Self-Delivery")
+  /// OR assign it to a real approved Rider from the Batkhela Rider Network.
   void _showDeliveryAssignmentSheet(BuildContext context, MarketplaceOrder order) {
     final ctrl = VendorDemoController.instance;
+    final availableRiders = ctrl.assignableRiders;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.all(20),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 48,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Assign Delivery for Order #${order.orderNumber ?? order.id}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1E293B)),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Order is Ready! Assign to yourself (Vendor Self-Delivery) to take it directly to the customer, or dispatch a Rider.',
-                  style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 16),
-
-                // OPTION 1: VENDOR SELF-DELIVERY ("Khud Le Jayein")
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFC8102E), Color(0xFF8B0018)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFC8102E).withAlpha(65),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    leading: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(35),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 26),
-                    ),
-                    title: const Text(
-                      'Khud Deliver Karein (Assign to Vendor Self)',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14.5),
-                    ),
-                    subtitle: Text(
-                      '${ctrl.store.name} khud ye order customer ko le kar jayega (Live GPS ON)',
-                      style: TextStyle(color: Colors.white.withAlpha(230), fontSize: 11.5),
-                    ),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'Start Self',
-                        style: TextStyle(
-                          color: Color(0xFFC8102E),
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await ctrl.assignOrderToVendorSelf(order.id);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          backgroundColor: const Color(0xFFC8102E),
-                          content: Text(
-                            'Order #${order.orderNumber ?? order.id} assigned to ${ctrl.store.name} (Self-Delivery)! Live GPS broadcasting to Customer.',
+        String? assigningTargetId;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              padding: const EdgeInsets.all(20),
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 48,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Assign Delivery for Order #${order.orderNumber ?? order.id}',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1E293B)),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Assign to yourself (Vendor Self-Delivery) or dispatch an approved Batkhela Rider.',
+                        style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                      ),
+                      const SizedBox(height: 16),
 
-                const SizedBox(height: 18),
-                const Text(
-                  'OR ASSIGN TO BATKHELA RIDER:',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF64748B),
-                    letterSpacing: 0.6,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                ...ctrl.riderApplications.map((rider) {
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFAF6F0),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: AppColors.primary.withAlpha(20),
-                        child: const Icon(Icons.two_wheeler_rounded, color: AppColors.primary),
-                      ),
-                      title: Text(
-                        rider.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                      ),
-                      subtitle: Text(
-                        '${rider.vehicleType} • ${rider.rating} ★ (${rider.completedDeliveries} trips)',
-                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-                      ),
-                      trailing: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      // OPTION 1: VENDOR SELF-DELIVERY ("Khud Le Jayein")
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFC8102E), Color(0xFF8B0018)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFC8102E).withAlpha(65),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          ctrl.assignOrderToRider(
-                            order.id,
-                            riderId: rider.id,
-                            riderName: rider.name,
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: AppColors.primaryDark,
-                              content: Text('Order #${order.orderNumber ?? order.id} assigned to Rider ${rider.name}!'),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          leading: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withAlpha(35),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 26),
+                          ),
+                          title: const Text(
+                            'Khud Deliver Karein (Assign to Vendor Self)',
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14.5),
+                          ),
+                          subtitle: Text(
+                            '${ctrl.store.name} khud ye order customer ko le kar jayega (Live GPS ON)',
+                            style: TextStyle(color: Colors.white.withAlpha(230), fontSize: 11.5),
+                          ),
+                          trailing: assigningTargetId == '_self_'
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
+                                )
+                              : Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Text(
+                                    'Start Self',
+                                    style: TextStyle(
+                                      color: Color(0xFFC8102E),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                          onTap: assigningTargetId != null
+                              ? null
+                              : () async {
+                                  setSheetState(() => assigningTargetId = '_self_');
+                                  final err = await ctrl.assignOrderToVendorSelf(order.id);
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (!context.mounted) return;
+                                  _showOrderActionFeedback(
+                                    context,
+                                    err,
+                                    'Order #${order.orderNumber ?? order.id} assigned to ${ctrl.store.name} (Self-Delivery)! Live GPS ON.',
+                                    successColor: const Color(0xFFC8102E),
+                                  );
+                                },
+                        ),
+                      ),
+
+                      const SizedBox(height: 18),
+                      const Text(
+                        'OR ASSIGN TO APPROVED BATKHELA RIDER:',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF64748B),
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      if (availableRiders.isEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.radar_rounded, color: AppColors.primary, size: 20),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'No approved riders registered yet',
+                                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'You can broadcast this order to all Batkhela riders (so the first approved rider can claim it) or use Self-Delivery above.',
+                                style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.35),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                  onPressed: assigningTargetId != null
+                                      ? null
+                                      : () async {
+                                          setSheetState(() => assigningTargetId = 'broadcast');
+                                          final err = await ctrl.assignOrderToRider(
+                                            order.id,
+                                            riderId: 'broadcast',
+                                            riderName: 'Available Batkhela Riders',
+                                          );
+                                          if (ctx.mounted) Navigator.pop(ctx);
+                                          if (!context.mounted) return;
+                                          _showOrderActionFeedback(
+                                            context,
+                                            err,
+                                            'Order broadcast to Available Batkhela Riders successfully!',
+                                          );
+                                        },
+                                  icon: assigningTargetId == 'broadcast'
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.campaign_rounded, size: 18),
+                                  label: const Text('Broadcast to Available Riders', style: TextStyle(fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        ...availableRiders.map((rider) {
+                          final isCurrent = order.assignedRiderId == rider.id;
+                          final isThisAssigning = assigningTargetId == rider.id;
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              color: isCurrent ? AppColors.success.withAlpha(18) : const Color(0xFFFAF6F0),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isCurrent ? AppColors.success : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: AppColors.primary.withAlpha(20),
+                                child: const Icon(Icons.two_wheeler_rounded, color: AppColors.primary),
+                              ),
+                              title: Text(
+                                rider.name,
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                              ),
+                              subtitle: Text(
+                                rider.phone.isNotEmpty
+                                    ? '${rider.vehicleType} • ${rider.phone}'
+                                    : rider.vehicleType,
+                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                              ),
+                              trailing: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: isCurrent ? AppColors.success : AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: assigningTargetId != null
+                                    ? null
+                                    : () async {
+                                        setSheetState(() => assigningTargetId = rider.id);
+                                        final err = await ctrl.assignOrderToRider(
+                                          order.id,
+                                          riderId: rider.id,
+                                          riderName: rider.name,
+                                          riderPhone: rider.phone,
+                                        );
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        if (!context.mounted) return;
+                                        _showOrderActionFeedback(
+                                          context,
+                                          err,
+                                          'Order assigned to ${rider.name} successfully!',
+                                        );
+                                      },
+                                child: isThisAssigning
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                      )
+                                    : Text(
+                                        isCurrent ? 'Assigned' : 'Assign',
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                      ),
+                              ),
                             ),
                           );
-                        },
-                        child: const Text('Assign', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
+                        }),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         );
       },
     );

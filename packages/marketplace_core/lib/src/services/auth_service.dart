@@ -153,11 +153,12 @@ class AuthService {
     }
   }
 
-  /// Verify Phone OTP
+  /// Verify Phone OTP (optionally saving fullName and password on account creation)
   Future<UserProfile?> verifyPhoneOtp({
     required String phone,
     required String token,
     String? fullName,
+    String? password,
   }) async {
     isLoadingNotifier.value = true;
     errorNotifier.value = null;
@@ -166,15 +167,60 @@ class AuthService {
         phone: phone,
         token: token,
         fullName: fullName,
+        password: password,
       );
-      isLoadingNotifier.value = false;
       if (profile != null) {
-        currentProfileNotifier.value = profile;
         await HostingerApiClient.instance.persistSession(
           token: HostingerApiClient.instance.authToken,
           profile: profile,
         );
+        currentProfileNotifier.value = profile;
       }
+      isLoadingNotifier.value = false;
+      return profile;
+    } catch (e) {
+      isLoadingNotifier.value = false;
+      errorNotifier.value = _sanitizeErrorMessage(e);
+      return null;
+    }
+  }
+
+  /// Sign in a Customer with Phone or Email + Password and persist 90-day JWT
+  Future<UserProfile?> customerLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    isLoadingNotifier.value = true;
+    errorNotifier.value = null;
+    try {
+      final res = await HostingerApiClient.instance.customerLogin(
+        identifier: identifier,
+        password: password,
+      );
+      isLoadingNotifier.value = false;
+      if (res == null) {
+        errorNotifier.value = HostingerApiClient.instance.lastError ??
+            'Unable to connect to server. Please check your internet connection.';
+        return null;
+      }
+      if (res['ok'] != true || res['user'] is! Map) {
+        errorNotifier.value = res['error']?.toString() ?? 'Invalid phone/email or password';
+        return null;
+      }
+      final userMap = Map<String, dynamic>.from(res['user'] as Map);
+      final profile = UserProfile.fromJson(userMap);
+      final jwtToken = res['token']?.toString() ?? HostingerApiClient.instance.authToken;
+      if (jwtToken != null && jwtToken.isNotEmpty) {
+        HostingerApiClient.instance.setAuthToken(jwtToken);
+      }
+      await HostingerApiClient.instance.persistSession(
+        token: jwtToken,
+        profile: profile,
+      );
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
       return profile;
     } catch (e) {
       isLoadingNotifier.value = false;
@@ -205,14 +251,14 @@ class AuthService {
       if (jwtToken != null && jwtToken.isNotEmpty) {
         HostingerApiClient.instance.setAuthToken(jwtToken);
       }
-      if (_repository is DemoAuthRepository) {
-        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
-      }
-      currentProfileNotifier.value = profile;
       await HostingerApiClient.instance.persistSession(
         token: jwtToken,
         profile: profile,
       );
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
       return profile;
     } catch (e) {
       isLoadingNotifier.value = false;
@@ -251,14 +297,14 @@ class AuthService {
       if (jwtToken != null && jwtToken.isNotEmpty) {
         HostingerApiClient.instance.setAuthToken(jwtToken);
       }
-      if (_repository is DemoAuthRepository) {
-        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
-      }
-      currentProfileNotifier.value = profile;
       await HostingerApiClient.instance.persistSession(
         token: jwtToken,
         profile: profile,
       );
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
       return profile;
     } catch (e) {
       isLoadingNotifier.value = false;
@@ -267,17 +313,15 @@ class AuthService {
     }
   }
 
-  /// Update locally cached & persisted profile info
-  void updateCurrentProfile(UserProfile profile) {
+  /// Update locally cached & persisted profile info (awaited for disk safety)
+  Future<void> updateCurrentProfile(UserProfile profile) async {
     currentProfileNotifier.value = profile;
     if (_repository is DemoAuthRepository) {
       (_repository as DemoAuthRepository).restoreLocalProfile(profile);
     }
-    unawaited(
-      HostingerApiClient.instance.persistSession(
-        token: HostingerApiClient.instance.authToken,
-        profile: profile,
-      ),
+    await HostingerApiClient.instance.persistSession(
+      token: HostingerApiClient.instance.authToken,
+      profile: profile,
     );
   }
 
@@ -287,25 +331,33 @@ class AuthService {
     final token = restored.token;
     final profile = restored.profile;
 
-    if (profile == null || token == null || token.isEmpty) {
+    if (token == null || token.isEmpty) {
       return null;
     }
 
-    // Never restore demo personas in release builds
-    if (kReleaseMode && profile.id.startsWith('demo-role-')) {
-      await signOut();
-      return null;
+    if (profile != null) {
+      // Never restore demo personas in release builds
+      if (kReleaseMode && profile.id.startsWith('demo-role-')) {
+        await signOut();
+        return null;
+      }
+
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
+
+      if (verifyWithServer && !HostingerApiClient.instance.isTestEnvironment) {
+        await refreshProfileFromServer();
+      }
+      return currentProfileNotifier.value;
     }
 
-    if (_repository is DemoAuthRepository) {
-      (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+    // Token exists on disk even if cached profile JSON was missing/corrupt: recover via action=me
+    if (!HostingerApiClient.instance.isTestEnvironment) {
+      return await refreshProfileFromServer();
     }
-    currentProfileNotifier.value = profile;
-
-    if (verifyWithServer && !HostingerApiClient.instance.isTestEnvironment) {
-      await refreshProfileFromServer();
-    }
-    return currentProfileNotifier.value;
+    return null;
   }
 
   /// Fetch authoritative profile, role, store_id, and approval status from backend

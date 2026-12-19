@@ -55,6 +55,7 @@ class SupabaseAuthRepository implements AuthRepository {
     required String phone,
     required String token,
     String? fullName,
+    String? password,
   }) async {
     final response = await _client.auth.verifyOTP(
       phone: phone,

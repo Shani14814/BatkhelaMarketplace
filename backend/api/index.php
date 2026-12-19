@@ -944,7 +944,16 @@ try {
                 }
                 $ordCustomerId = (string)($decoded['customer_id'] ?? '');
                 $ordVendorId = (string)($decoded['vendor_id'] ?? '');
-                $ordRiderId = (string)($decoded['assigned_rider_id'] ?? '');
+                $ordRiderId = trim((string)($decoded['assigned_rider_id'] ?? $decoded['rider_id'] ?? ''));
+                if ($ordRiderId !== '') {
+                    $decoded['assigned_rider_id'] = $ordRiderId;
+                    $decoded['rider_id'] = $ordRiderId;
+                }
+                $ordRiderName = trim((string)($decoded['assigned_rider_name'] ?? $decoded['rider_name'] ?? ''));
+                if ($ordRiderName !== '') {
+                    $decoded['assigned_rider_name'] = $ordRiderName;
+                    $decoded['rider_name'] = $ordRiderName;
+                }
 
                 $include = false;
                 if ($callerRole === 'customer' && $callerId !== '' && $ordCustomerId === $callerId) {
@@ -954,7 +963,7 @@ try {
                 } elseif ($callerRole === 'rider' && $callerId !== '') {
                     if ($ordRiderId === $callerId) {
                         $include = true;
-                    } elseif ($ordStatus === 'ready_for_pickup' && $ordRiderId === '') {
+                    } elseif ($ordStatus === 'ready_for_pickup' && ($ordRiderId === '' || $ordRiderId === 'broadcast')) {
                         $include = true;
                     }
                 }
@@ -1042,6 +1051,32 @@ try {
             }
         }
 
+        // Return active approved riders list for Vendors & Super Admins so Vendors can assign real registered riders
+        $riders = [];
+        if ($isAdmin || $callerRole === 'vendor') {
+            $riderRows = $pdo->query("SELECT id, phone, full_name, status, data_json FROM btk_users WHERE role = 'rider' AND status IN ('approved', 'active') ORDER BY created_at DESC")->fetchAll();
+            foreach ($riderRows as $rr) {
+                $rData = json_decode($rr['data_json'], true);
+                if (!is_array($rData)) {
+                    $rData = [];
+                }
+                $rName = trim((string)($rr['full_name'] ?: ($rData['full_name'] ?? 'Batkhela Rider')));
+                $rPhone = (string)($rr['phone'] ?: ($rData['phone'] ?? ''));
+                $riders[] = [
+                    'id' => (string)$rr['id'],
+                    'full_name' => $rName,
+                    'name' => $rName,
+                    'phone' => $rPhone,
+                    'vehicle_type' => (string)($rData['vehicle_type'] ?? 'Motorcycle'),
+                    'vehicle_model' => (string)($rData['vehicle_model'] ?? ''),
+                    'plate_number' => (string)($rData['plate_number'] ?? $rData['vehicle_number'] ?? ''),
+                    'preferred_zone' => (string)($rData['preferred_zone'] ?? 'Batkhela'),
+                    'status' => strtolower((string)($rr['status'] ?: 'approved')),
+                    'is_active' => true,
+                ];
+            }
+        }
+
         $categories = getPlatformCategories($pdo);
         $promotions = getPlatformPromotions($pdo);
         $activeCategoriesCount = count(array_filter($categories, static fn($c) => (bool)($c['is_enabled'] ?? $c['isEnabled'] ?? true)));
@@ -1054,6 +1089,7 @@ try {
             'products' => $products,
             'orders' => $orders,
             'users' => $users,
+            'riders' => $riders,
             'categories' => $categories,
             'promotions' => $promotions,
             'settings' => $settings,
@@ -1324,6 +1360,11 @@ try {
         $providedFullName = !isPlaceholderFullName($bodyFullName)
             ? $bodyFullName
             : (!isPlaceholderFullName($otpFullName) ? $otpFullName : '');
+        $providedPassword = (string)($body['password'] ?? '');
+        if ($providedPassword !== '' && strlen($providedPassword) < 6) {
+            sendJsonError(400, 'Password must be at least 6 characters long', 'WEAK_PASSWORD');
+        }
+        $newPasswordHash = $providedPassword !== '' ? password_hash($providedPassword, PASSWORD_BCRYPT) : null;
 
         // Look up user profile in btk_users
         $stmtU = $pdo->prepare("SELECT id, phone, username, full_name, role, status, data_json FROM btk_users WHERE phone = :phone LIMIT 1");
@@ -1352,6 +1393,10 @@ try {
             $userData['full_name'] = $existingName;
             if ($verifiedEmail !== '' && empty($userData['email'])) {
                 $userData['email'] = $verifiedEmail;
+                $needsUpdate = true;
+            }
+            if ($newPasswordHash !== null) {
+                $userData['password_hash'] = $newPasswordHash;
                 $needsUpdate = true;
             }
             $userData['role'] = (string)($userRow['role'] ?: ($userData['role'] ?? 'customer'));
@@ -1388,6 +1433,9 @@ try {
             if ($verifiedEmail !== '') {
                 $userData['email'] = $verifiedEmail;
             }
+            if ($newPasswordHash !== null) {
+                $userData['password_hash'] = $newPasswordHash;
+            }
             $stmtCreate = $pdo->prepare("
                 INSERT INTO btk_users (id, phone, full_name, role, status, data_json)
                 VALUES (:id, :phone, :full_name, :role, :status, :data_json)
@@ -1408,6 +1456,7 @@ try {
                 $userData['store_id'] = $resolvedStoreId;
             }
         }
+        $userData['has_password'] = !empty($userData['password_hash']);
         unset($userData['password_hash']);
 
         $ttl = getDefaultJwtTtlForRole((string)($userData['role'] ?? 'customer'));
@@ -1419,6 +1468,97 @@ try {
             'token' => $jwtToken,
             'expires_in' => $ttl,
             'user' => $userData,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: CUSTOMER LOGIN (Phone or Email + Password -> 90-Day JWT)
+    // ----------------------------------------------------
+    if ($action === 'customer_login') {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            sendJsonError(405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+        }
+
+        $identifier = trim((string)($body['identifier'] ?? $body['phone'] ?? $body['email'] ?? ''));
+        $password = (string)($body['password'] ?? '');
+        if ($identifier === '' || $password === '') {
+            sendJsonError(400, 'Please enter your phone/email and password', 'MISSING_CREDENTIALS');
+        }
+
+        $identifierLower = strtolower($identifier);
+        $identifierPhone = normalizePhone($identifier);
+
+        $stmtCustomers = $pdo->query("SELECT id, phone, username, full_name, role, status, data_json FROM btk_users WHERE role = 'customer'");
+        $customerRows = $stmtCustomers->fetchAll();
+
+        $matchedUser = null;
+        $foundWithoutPassword = false;
+
+        foreach ($customerRows as $row) {
+            $data = json_decode($row['data_json'], true);
+            if (!is_array($data)) {
+                continue;
+            }
+            $uName = strtolower(trim((string)($row['username'] ?? $data['username'] ?? '')));
+            $uEmail = strtolower(trim((string)($data['email'] ?? '')));
+            $uPhone = normalizePhone($row['phone'] ?? $data['phone'] ?? '');
+
+            $idMatches = ($uEmail !== '' && $uEmail === $identifierLower)
+                || ($uName !== '' && $uName === $identifierLower)
+                || ($identifierPhone !== '' && strlen($identifierPhone) >= 9 && $uPhone === $identifierPhone);
+
+            if (!$idMatches) {
+                continue;
+            }
+
+            $hash = (string)($data['password_hash'] ?? '');
+            if ($hash === '') {
+                $foundWithoutPassword = true;
+                continue;
+            }
+
+            if (password_verify($password, $hash)) {
+                $userStatus = strtolower((string)($row['status'] ?: ($data['status'] ?? 'active')));
+                if ($userStatus === 'suspended' || $userStatus === 'rejected') {
+                    sendJsonError(403, 'Account is disabled or suspended', 'ACCOUNT_DISABLED');
+                }
+                $data['id'] = (string)$row['id'];
+                $data['phone'] = (string)($row['phone'] ?: ($data['phone'] ?? ''));
+                if ($uName !== '') {
+                    $data['username'] = $uName;
+                }
+                $data['full_name'] = (string)($row['full_name'] ?: ($data['full_name'] ?? 'Batkhela Customer'));
+                $data['role'] = 'customer';
+                $data['status'] = $userStatus !== '' ? $userStatus : 'active';
+                $data['is_active'] = in_array($data['status'], ['active', 'approved'], true);
+                $data['has_password'] = true;
+                unset($data['password_hash']);
+                $matchedUser = $data;
+                break;
+            }
+        }
+
+        if ($matchedUser === null) {
+            if ($foundWithoutPassword) {
+                sendJsonError(
+                    401,
+                    'This account was created with Email OTP and has no password yet. Please tap "Sign in with Email OTP instead".',
+                    'PASSWORD_NOT_SET'
+                );
+            }
+            sendJsonError(401, 'Invalid phone/email or password', 'INVALID_CREDENTIALS');
+        }
+
+        $ttl = getDefaultJwtTtlForRole('customer');
+        $token = generateJwtToken($matchedUser, $ttl);
+
+        echo json_encode([
+            'ok' => true,
+            'message' => 'Login successful',
+            'token' => $token,
+            'expires_in' => $ttl,
+            'user' => $matchedUser,
         ]);
         exit;
     }
@@ -2981,17 +3121,22 @@ try {
     }
 
     // ----------------------------------------------------
-    // ACTION: UPDATE ORDER STATUS (RBAC + Atomic Rider Claim + Consistent Statuses)
+    // ACTION: UPDATE ORDER STATUS / ASSIGN RIDER (RBAC + Atomic Rider Claim + Consistent Statuses)
     // ----------------------------------------------------
-    if ($action === 'update_order_status') {
+    if ($action === 'update_order_status' || $action === 'assign_rider') {
         $claims = requireAuth($pdo, true);
         $callerRole = (string)($claims['role'] ?? '');
         $callerId = (string)$claims['user_id'];
         $callerStoreId = trim((string)($claims['store_id'] ?? ''));
         $isAdmin = in_array($callerRole, ['super_admin', 'admin'], true);
 
-        $id = trim((string)($body['id'] ?? ''));
-        $status = normalizeOrderStatus((string)($body['status'] ?? ''));
+        $id = trim((string)($body['id'] ?? $body['order_id'] ?? ''));
+        $rawStatusInput = trim((string)($body['status'] ?? ''));
+        if ($action === 'assign_rider' && $rawStatusInput === '') {
+            $reqAssignTypeHint = trim((string)($body['delivery_assignment_type'] ?? 'rider'));
+            $rawStatusInput = ($reqAssignTypeHint === 'vendor_self') ? 'out_for_delivery' : 'ready_for_pickup';
+        }
+        $status = normalizeOrderStatus($rawStatusInput);
         if ($id === '' || $status === '') {
             sendJsonError(400, 'Missing or invalid order id or status', 'INVALID_STATUS');
         }
@@ -3013,8 +3158,13 @@ try {
         $currentStatus = normalizeOrderStatus($rawCurrent) ?: 'placed';
         $orderVendorId = (string)($orderData['vendor_id'] ?? $row['vendor_id'] ?? '');
         $orderCustomerId = (string)($orderData['customer_id'] ?? '');
-        $currentAssignedRiderId = trim((string)($orderData['assigned_rider_id'] ?? ''));
+        $currentAssignedRiderId = trim((string)($orderData['assigned_rider_id'] ?? $orderData['rider_id'] ?? ''));
         $currentAssignType = trim((string)($orderData['delivery_assignment_type'] ?? ''));
+
+        $reqRiderId = trim((string)($body['assigned_rider_id'] ?? $body['rider_id'] ?? ''));
+        $reqRiderName = trim((string)($body['assigned_rider_name'] ?? $body['rider_name'] ?? ''));
+        $reqRiderPhone = trim((string)($body['rider_phone'] ?? ''));
+        $reqAssignType = trim((string)($body['delivery_assignment_type'] ?? ''));
 
         if (!$isAdmin) {
             if ($currentStatus === 'delivered' || $currentStatus === 'cancelled') {
@@ -3029,7 +3179,7 @@ try {
                 }
                 $allowedVendorMap = [
                     'placed' => ['accepted', 'cancelled'],
-                    'accepted' => ['preparing', 'cancelled'],
+                    'accepted' => ['preparing', 'ready_for_pickup', 'out_for_delivery', 'cancelled'],
                     'preparing' => ['ready_for_pickup', 'out_for_delivery', 'cancelled'],
                     'ready_for_pickup' => ['ready_for_pickup', 'out_for_delivery', 'cancelled'],
                     'out_for_delivery' => $currentAssignType === 'vendor_self' ? ['out_for_delivery', 'delivered'] : [],
@@ -3040,21 +3190,57 @@ try {
                     sendJsonError(400, "Vendor cannot transition order from '{$currentStatus}' to '{$status}'", 'INVALID_STATUS_TRANSITION');
                 }
 
-                $reqAssignType = trim((string)($body['delivery_assignment_type'] ?? ''));
                 if ($status === 'out_for_delivery' || $reqAssignType === 'vendor_self') {
                     $orderData['assigned_rider_id'] = $callerStoreId;
-                    if (!empty($body['assigned_rider_name'])) {
-                        $orderData['assigned_rider_name'] = (string)$body['assigned_rider_name'];
+                    $orderData['rider_id'] = $callerStoreId;
+                    if ($reqRiderName !== '') {
+                        $orderData['assigned_rider_name'] = $reqRiderName;
+                        $orderData['rider_name'] = $reqRiderName;
                     }
                     $orderData['delivery_assignment_type'] = 'vendor_self';
-                } else {
-                    if (isset($body['assigned_rider_id'])) $orderData['assigned_rider_id'] = (string)$body['assigned_rider_id'];
-                    if (isset($body['assigned_rider_name'])) $orderData['assigned_rider_name'] = (string)$body['assigned_rider_name'];
-                    if (isset($body['delivery_assignment_type'])) $orderData['delivery_assignment_type'] = (string)$body['delivery_assignment_type'];
+                    $orderData['assigned_at'] = gmdate('c');
+                } elseif ($reqRiderId !== '' || $reqAssignType === 'rider' || $action === 'assign_rider') {
+                    $resolvedRiderName = $reqRiderName;
+                    $resolvedRiderPhone = $reqRiderPhone;
+                    if ($reqRiderId !== '' && $reqRiderId !== 'broadcast') {
+                        $stmtFindRider = $pdo->prepare("SELECT id, phone, full_name, role, status FROM btk_users WHERE id = :rid LIMIT 1");
+                        $stmtFindRider->execute([':rid' => $reqRiderId]);
+                        $riderRow = $stmtFindRider->fetch();
+                        if ($riderRow) {
+                            if (strtolower((string)$riderRow['role']) !== 'rider') {
+                                $pdo->rollBack();
+                                sendJsonError(400, 'Selected account is not a registered rider', 'INVALID_RIDER');
+                            }
+                            $rStatus = strtolower((string)($riderRow['status'] ?? 'pending'));
+                            if (!in_array($rStatus, ['approved', 'active'], true)) {
+                                $pdo->rollBack();
+                                sendJsonError(400, 'Selected rider is not approved yet', 'RIDER_NOT_APPROVED');
+                            }
+                            if ($resolvedRiderName === '') {
+                                $resolvedRiderName = (string)$riderRow['full_name'];
+                            }
+                            if ($resolvedRiderPhone === '' && !empty($riderRow['phone'])) {
+                                $resolvedRiderPhone = (string)$riderRow['phone'];
+                            }
+                        }
+                    }
+                    if ($reqRiderId !== '') {
+                        $orderData['assigned_rider_id'] = $reqRiderId;
+                        $orderData['rider_id'] = $reqRiderId;
+                    }
+                    if ($resolvedRiderName !== '') {
+                        $orderData['assigned_rider_name'] = $resolvedRiderName;
+                        $orderData['rider_name'] = $resolvedRiderName;
+                    }
+                    if ($resolvedRiderPhone !== '') {
+                        $orderData['rider_phone'] = $resolvedRiderPhone;
+                    }
+                    $orderData['delivery_assignment_type'] = $reqAssignType !== '' ? $reqAssignType : 'rider';
+                    $orderData['assigned_at'] = gmdate('c');
                 }
             } elseif ($callerRole === 'rider') {
                 $isAssignedToCaller = ($currentAssignedRiderId === $callerId);
-                $isAtomicClaim = ($currentStatus === 'ready_for_pickup' && $currentAssignedRiderId === '' && in_array($status, ['ready_for_pickup', 'out_for_delivery'], true));
+                $isAtomicClaim = ($currentStatus === 'ready_for_pickup' && ($currentAssignedRiderId === '' || $currentAssignedRiderId === 'broadcast') && in_array($status, ['ready_for_pickup', 'out_for_delivery'], true));
 
                 if (!$isAssignedToCaller && !$isAtomicClaim) {
                     $pdo->rollBack();
@@ -3073,8 +3259,15 @@ try {
 
                 if ($isAtomicClaim) {
                     $orderData['assigned_rider_id'] = $callerId;
-                    $orderData['assigned_rider_name'] = (string)($claims['name'] ?? 'Batkhela Rider');
+                    $orderData['rider_id'] = $callerId;
+                    $riderDisplayName = (string)($claims['name'] ?? 'Batkhela Rider');
+                    $orderData['assigned_rider_name'] = $riderDisplayName;
+                    $orderData['rider_name'] = $riderDisplayName;
+                    if (!empty($claims['phone'])) {
+                        $orderData['rider_phone'] = (string)$claims['phone'];
+                    }
                     $orderData['delivery_assignment_type'] = 'rider';
+                    $orderData['assigned_at'] = gmdate('c');
                 }
                 if ($status === 'delivered') {
                     if (isset($body['proof_type'])) $orderData['proof_type'] = (string)$body['proof_type'];
@@ -3095,9 +3288,21 @@ try {
             }
         } else {
             // Admin full assignment/transition override
-            if (isset($body['assigned_rider_id'])) $orderData['assigned_rider_id'] = (string)$body['assigned_rider_id'];
-            if (isset($body['assigned_rider_name'])) $orderData['assigned_rider_name'] = (string)$body['assigned_rider_name'];
-            if (isset($body['delivery_assignment_type'])) $orderData['delivery_assignment_type'] = (string)$body['delivery_assignment_type'];
+            if ($reqRiderId !== '') {
+                $orderData['assigned_rider_id'] = $reqRiderId;
+                $orderData['rider_id'] = $reqRiderId;
+                $orderData['assigned_at'] = gmdate('c');
+            }
+            if ($reqRiderName !== '') {
+                $orderData['assigned_rider_name'] = $reqRiderName;
+                $orderData['rider_name'] = $reqRiderName;
+            }
+            if ($reqRiderPhone !== '') {
+                $orderData['rider_phone'] = $reqRiderPhone;
+            }
+            if ($reqAssignType !== '') {
+                $orderData['delivery_assignment_type'] = $reqAssignType;
+            }
             if ($status === 'delivered' && empty($orderData['payment_status'])) {
                 $orderData['payment_status'] = 'paid';
             }
@@ -3109,21 +3314,17 @@ try {
         if (isset($body['rider_heading'])) $orderData['rider_heading'] = (float)$body['rider_heading'];
         $orderData['updated_at'] = gmdate('c');
 
+        // Row is already exclusively locked via SELECT ... FOR UPDATE above
         $stmtUpd = $pdo->prepare("
             UPDATE btk_orders
-            SET status = :status, data_json = :data_json
-            WHERE id = :id AND status = :expected_status
+            SET status = :status, data_json = :data_json, updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id
         ");
         $stmtUpd->execute([
             ':status' => $status,
             ':data_json' => json_encode($orderData, JSON_UNESCAPED_UNICODE),
             ':id' => $id,
-            ':expected_status' => (string)$row['status'],
         ]);
-        if ($stmtUpd->rowCount() === 0) {
-            $pdo->rollBack();
-            sendJsonError(409, 'Order state changed concurrently; please refresh and retry', 'CONFLICT');
-        }
 
         if (isset($body['rider_lat']) && isset($body['rider_lng'])) {
             $telemetryKey = ($callerRole === 'vendor')

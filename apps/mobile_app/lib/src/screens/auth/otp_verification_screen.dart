@@ -6,12 +6,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'auth_role_router.dart';
 import 'customer_profile_setup_screen.dart';
 import '../customer/customer_home_screen.dart';
+import '../../services/live_sync_controller.dart';
 
 class OtpVerificationScreen extends StatefulWidget {
   final String phoneNumber;
   final String verificationChannel;
   final String? email;
   final String? fullName;
+  final String? password;
 
   const OtpVerificationScreen({
     super.key,
@@ -19,6 +21,7 @@ class OtpVerificationScreen extends StatefulWidget {
     this.verificationChannel = 'email',
     this.email,
     this.fullName,
+    this.password,
   });
 
   @override
@@ -74,6 +77,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   }
 
   Future<void> _handleVerifyOtp([String? codeToVerify]) async {
+    if (_isLoading) return;
     final token = (codeToVerify ?? _otpController.text).trim();
     if (token.length < 4) {
       setState(() {
@@ -91,12 +95,15 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       phone: widget.phoneNumber,
       token: token,
       fullName: widget.fullName,
+      password: widget.password,
     );
 
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (profile != null) {
+      LiveSyncController.instance.startLiveSync();
+      unawaited(LiveSyncController.instance.syncNow());
       if (profile.role == UserRole.customer) {
         final normName = profile.fullName.trim().toLowerCase();
         final needsProfileSetup = normName.isEmpty ||

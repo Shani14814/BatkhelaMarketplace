@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:marketplace_core/marketplace_core.dart';
@@ -59,11 +60,17 @@ void main() async {
     MarketplaceDataService.instance.initialize(isDemoMode: true);
   }
 
-  await AuthService.instance.restoreSession(verifyWithServer: true);
+  // Restore persisted session immediately from local storage (instant auto-login)
+  await AuthService.instance.restoreSession(verifyWithServer: false);
   await LocaleController.instance.restoreLocale();
   LiveSyncController.instance.startLiveSync();
 
   runApp(const BatkhelaMarketplaceMobileApp());
+
+  // Refresh sliding 90-day JWT & live status in background without blocking cold start
+  if (AuthService.instance.isAuthenticated && !HostingerApiClient.instance.isTestEnvironment) {
+    unawaited(AuthService.instance.refreshProfileFromServer());
+  }
 }
 
 class BatkhelaMarketplaceMobileApp extends StatelessWidget {

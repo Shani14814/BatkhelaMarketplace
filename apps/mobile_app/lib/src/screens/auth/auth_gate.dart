@@ -11,7 +11,7 @@ import '../../data/rider_demo_data.dart';
 import '../rider/rider_home_screen.dart';
 import '../role_selector_screen.dart';
 
-/// Secure Authentication Gate for Mobile App
+/// Secure Reactive Authentication Gate for Mobile App (Always Mounted as Route 0)
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -24,22 +24,29 @@ class AuthGate extends StatelessWidget {
           return const PhoneLoginScreen();
         }
 
+        final isRealAccount = !profile.id.startsWith('demo-role-');
+
         // Secure Role-based screen rendering
         switch (profile.role) {
           case UserRole.customer:
             return const CustomerHomeScreen();
           case UserRole.vendor:
-            if (!profile.id.startsWith('demo-role-')) {
-              return AnimatedBuilder(
-                animation: VendorDemoController.instance,
-                builder: (context, _) {
-                  if (profile.isActive || VendorDemoController.instance.isCurrentVendorVerified) {
-                    return const VendorDashboardScreen();
-                  } else {
-                    return const VendorPendingApprovalScreen();
-                  }
-                },
+            if (isRealAccount) {
+              final isApproved = profile.isActive ||
+                  profile.status?.toLowerCase() == 'approved' ||
+                  profile.status?.toLowerCase() == 'active';
+              VendorDemoController.instance.lockToAuthenticatedStore(
+                storeId: profile.storeId,
+                isVerified: isApproved,
+                applicationStatus: profile.status ?? (isApproved ? 'approved' : 'pending'),
+                notify: false,
               );
+              if (profile.storeName != null && profile.storeName!.isNotEmpty) {
+                VendorDemoController.instance.store.name = profile.storeName!;
+              }
+              return isApproved
+                  ? const VendorDashboardScreen()
+                  : const VendorPendingApprovalScreen();
             }
             return AnimatedBuilder(
               animation: VendorDemoController.instance,
@@ -52,17 +59,14 @@ class AuthGate extends StatelessWidget {
               },
             );
           case UserRole.rider:
-            if (!profile.id.startsWith('demo-role-')) {
-              return AnimatedBuilder(
-                animation: RiderDemoController.instance,
-                builder: (context, _) {
-                  if (profile.isActive || RiderDemoController.instance.isCurrentRiderVerified) {
-                    return const RiderHomeScreen();
-                  } else {
-                    return const RiderPendingApprovalScreen();
-                  }
-                },
-              );
+            if (isRealAccount) {
+              final isApproved = profile.isActive ||
+                  profile.status?.toLowerCase() == 'approved' ||
+                  profile.status?.toLowerCase() == 'active';
+              RiderDemoController.instance.syncFromUserProfile(profile, notify: false);
+              return isApproved
+                  ? const RiderHomeScreen()
+                  : const RiderPendingApprovalScreen();
             }
             return AnimatedBuilder(
               animation: RiderDemoController.instance,

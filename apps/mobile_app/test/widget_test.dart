@@ -22,11 +22,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('BATKHELA MARKETPLACE'), findsOneWidget);
-    expect(find.text('Send Verification Code'), findsOneWidget);
-    expect(find.text('Switch to Demo Testing Mode (Role Selector)'), findsOneWidget);
+    expect(find.text('Send Email Verification Code'), findsOneWidget);
+    final demoBtn = find.text('Switch to Demo Testing Mode (Role Selector)');
+    expect(demoBtn, findsOneWidget);
 
     // Tap switch to demo mode
-    await tester.tap(find.text('Switch to Demo Testing Mode (Role Selector)'));
+    await tester.ensureVisible(demoBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(demoBtn);
     await tester.pumpAndSettle();
 
     expect(find.byType(RoleSelectorScreen), findsOneWidget);

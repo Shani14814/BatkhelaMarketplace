@@ -4,7 +4,6 @@ import '../../data/rider_demo_data.dart';
 import '../../services/live_sync_controller.dart';
 import '../rider/rider_home_screen.dart';
 import 'rider_registration_screen.dart';
-import 'phone_login_screen.dart';
 
 /// Rider Application Verification & Pending Approval Screen
 class RiderPendingApprovalScreen extends StatefulWidget {
@@ -39,11 +38,9 @@ class _RiderPendingApprovalScreenState extends State<RiderPendingApprovalScreen>
         !profile.id.startsWith('demo-role-') &&
         profile.role == UserRole.rider &&
         (profile.isActive || profile.status == 'approved')) {
-      Navigator.pushAndRemoveUntil<void>(
-        context,
-        MaterialPageRoute<void>(builder: (context) => const RiderHomeScreen()),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     }
   }
 
@@ -60,13 +57,14 @@ class _RiderPendingApprovalScreenState extends State<RiderPendingApprovalScreen>
     if (!mounted) return;
     setState(() => _isChecking = false);
 
-    final isVerified = RiderDemoController.instance.isCurrentRiderVerified;
+    final current = AuthService.instance.currentProfile;
+    final isVerified = (current != null && !current.id.startsWith('demo-role-'))
+        ? (current.isActive || current.status?.toLowerCase() == 'approved')
+        : RiderDemoController.instance.isCurrentRiderVerified;
     if (isVerified) {
-      Navigator.pushAndRemoveUntil<void>(
-        context,
-        MaterialPageRoute<void>(builder: (context) => const RiderHomeScreen()),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -80,11 +78,7 @@ class _RiderPendingApprovalScreenState extends State<RiderPendingApprovalScreen>
   Future<void> _handleSignOut() async {
     await AuthService.instance.signOut();
     if (!mounted) return;
-    Navigator.pushAndRemoveUntil<void>(
-      context,
-      MaterialPageRoute<void>(builder: (context) => const PhoneLoginScreen()),
-      (route) => false,
-    );
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -350,11 +344,14 @@ class _RiderPendingApprovalScreenState extends State<RiderPendingApprovalScreen>
                           elevation: 2,
                         ),
                         onPressed: () {
-                          Navigator.pushAndRemoveUntil<void>(
-                            context,
-                            MaterialPageRoute<void>(builder: (context) => const RiderHomeScreen()),
-                            (route) => false,
-                          );
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).popUntil((route) => route.isFirst);
+                          } else {
+                            Navigator.pushReplacement<void, void>(
+                              context,
+                              MaterialPageRoute<void>(builder: (context) => const RiderHomeScreen()),
+                            );
+                          }
                         },
                         icon: const Icon(Icons.two_wheeler),
                         label: const Text('Open Rider Radar', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),

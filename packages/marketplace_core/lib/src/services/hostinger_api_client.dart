@@ -160,10 +160,13 @@ class HostingerApiClient {
   set overrideIsTestEnvironment(bool? val) => _overrideIsTestEnvironment = val;
   bool allowPersistenceInTests = false;
 
-  /// Returns true when running inside `flutter test` so background HTTP timers are skipped
+  /// Returns true ONLY when running inside `flutter test` (never for normal debug builds)
   bool get isTestEnvironment {
     if (_overrideIsTestEnvironment != null) return _overrideIsTestEnvironment!;
-    if (BindingBase.debugBindingType() != null) return true;
+    final bindingType = BindingBase.debugBindingType();
+    if (bindingType != null && bindingType.toString().contains('Test')) {
+      return true;
+    }
     if (!kIsWeb) {
       try {
         if (Platform.environment['FLUTTER_TEST'] == 'true') return true;
@@ -202,8 +205,18 @@ class HostingerApiClient {
       final response = await http
           .get(_buildUri('me'), headers: _buildAuthHeaders(json: false))
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (response.statusCode == 401) {
         return {'ok': false, 'unauthorized': true, 'status_code': response.statusCode};
+      }
+      if (response.statusCode == 403) {
+        try {
+          final decodedErr = jsonDecode(response.body);
+          final code = decodedErr is Map ? decodedErr['code']?.toString() : null;
+          if (code == 'FORBIDDEN' || code == 'ACCOUNT_DISABLED') {
+            return {'ok': false, 'unauthorized': true, 'status_code': response.statusCode, 'code': code};
+          }
+        } catch (_) {}
+        return null;
       }
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -272,27 +285,51 @@ class HostingerApiClient {
     }
   }
 
-  /// Save or update a product in MySQL (Authenticated Vendor Owner or Admin)
-  Future<bool> saveProduct(Product product) async {
-    if (isTestEnvironment) return false;
+  /// Save or update a product in MySQL and return full server response (Authenticated Vendor Owner or Admin)
+  Future<Map<String, dynamic>?> saveProductWithResult(Product product) async {
+    _lastError = null;
+    if (isTestEnvironment) {
+      return {'ok': true, 'id': product.id};
+    }
     try {
+      final prodJson = product.toJson();
+      prodJson['store_id'] = product.vendorId;
       final response = await http
           .post(
             _buildUri('save_product'),
             headers: _buildAuthHeaders(json: true),
-            body: jsonEncode({'product': product.toJson()}),
+            body: jsonEncode({'product': prodJson}),
           )
-          .timeout(const Duration(seconds: 8));
-      return response.statusCode == 200;
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map<String, dynamic> &&
+          decoded['ok'] == true) {
+        return decoded;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString() ?? 'Failed to save product (${response.statusCode})';
+        return decoded;
+      }
+      _lastError = 'Failed to save product (${response.statusCode})';
     } catch (e) {
+      _lastError = 'Network error while saving product: $e';
       debugPrint('HostingerApiClient.saveProduct error: $e');
-      return false;
     }
+    return null;
+  }
+
+  /// Save or update a product in MySQL (Authenticated Vendor Owner or Admin)
+  Future<bool> saveProduct(Product product) async {
+    if (isTestEnvironment) return true;
+    final res = await saveProductWithResult(product);
+    return res != null && res['ok'] == true;
   }
 
   /// Delete a product from MySQL (Authenticated Vendor Owner or Admin)
   Future<bool> deleteProduct(String productId, {String? vendorId}) async {
-    if (isTestEnvironment) return false;
+    _lastError = null;
+    if (isTestEnvironment) return true;
     try {
       final response = await http
           .post(
@@ -304,8 +341,18 @@ class HostingerApiClient {
             }),
           )
           .timeout(const Duration(seconds: 8));
-      return response.statusCode == 200;
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map<String, dynamic> &&
+          decoded['ok'] == true) {
+        return true;
+      }
+      if (decoded is Map<String, dynamic>) {
+        _lastError = decoded['error']?.toString() ?? 'Failed to delete product (${response.statusCode})';
+      }
+      return false;
     } catch (e) {
+      _lastError = 'Network error while deleting product: $e';
       debugPrint('HostingerApiClient.deleteProduct error: $e');
       return false;
     }
@@ -608,9 +655,11 @@ class HostingerApiClient {
     String phone, {
     String channel = 'whatsapp',
     String? email,
+    String? fullName,
   }) async {
     final cleanChannel = channel.trim().toLowerCase() == 'email' ? 'email' : 'whatsapp';
     final cleanEmail = email?.trim();
+    final cleanFullName = fullName?.trim();
     if (isTestEnvironment) {
       if (cleanChannel == 'email' && (cleanEmail == null || !cleanEmail.contains('@'))) {
         _lastError = 'Please provide a valid email address for Email OTP';
@@ -628,6 +677,7 @@ class HostingerApiClient {
         'phone': phone,
         'channel': cleanChannel,
         if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanFullName != null && cleanFullName.isNotEmpty) 'full_name': cleanFullName,
         if (cleanChannel == 'whatsapp') 'whatsapp_verify_url': waVerifyUrl,
         if (cleanChannel == 'whatsapp') 'whatsapp_url': waVerifyUrl,
       };
@@ -642,9 +692,10 @@ class HostingerApiClient {
               'phone': phone,
               'channel': cleanChannel,
               if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+              if (cleanFullName != null && cleanFullName.isNotEmpty) 'full_name': cleanFullName,
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
       final decoded = jsonDecode(response.body);
       if (response.statusCode == 200 &&
           decoded is Map<String, dynamic> &&
@@ -666,7 +717,9 @@ class HostingerApiClient {
   Future<Map<String, dynamic>?> verifyPhoneOtp({
     required String phone,
     required String token,
+    String? fullName,
   }) async {
+    final cleanFullName = fullName?.trim();
     if (isTestEnvironment) {
       if (token == 'invalid' || token.trim().length < 4) {
         return {
@@ -680,11 +733,13 @@ class HostingerApiClient {
         'ok': true,
         'verified': true,
         'token': mockJwt,
-        'expires_in': 86400,
+        'expires_in': 7776000,
         'user': {
           'id': 'user-${phone.replaceAll(RegExp(r'\D'), '')}',
           'phone': phone,
-          'full_name': 'Batkhela User',
+          'full_name': (cleanFullName != null && cleanFullName.isNotEmpty)
+              ? cleanFullName
+              : 'Batkhela User',
           'role': 'customer',
           'status': 'active',
           'is_active': true,
@@ -696,9 +751,13 @@ class HostingerApiClient {
           .post(
             _buildUri('verify_otp'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'phone': phone, 'token': token}),
+            body: jsonEncode({
+              'phone': phone,
+              'token': token,
+              if (cleanFullName != null && cleanFullName.isNotEmpty) 'full_name': cleanFullName,
+            }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
       final decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic>) {
         if (response.statusCode == 200 && decoded['ok'] == true) {
@@ -712,6 +771,124 @@ class HostingerApiClient {
       }
     } catch (e) {
       debugPrint('HostingerApiClient.verifyPhoneOtp error: $e');
+    }
+    return null;
+  }
+
+  /// Register a new Vendor or Rider partner account with username & password, returning 90-day JWT
+  Future<Map<String, dynamic>?> partnerRegister(Map<String, dynamic> payload) async {
+    _lastError = null;
+    if (isTestEnvironment) {
+      const mockJwt = 'test_partner_jwt_header.test_partner_jwt_payload.test_sig';
+      setAuthToken(mockJwt);
+      final role = (payload['role'] ?? 'vendor').toString();
+      final phone = (payload['phone'] ?? '+923450000000').toString();
+      return {
+        'ok': true,
+        'token': mockJwt,
+        'expires_in': 7776000,
+        'user': {
+          'id': 'user-partner-test',
+          'phone': phone,
+          'username': payload['username']?.toString() ?? 'partner_test',
+          'full_name': payload['full_name']?.toString() ?? 'Test Partner',
+          'role': role,
+          'status': 'pending',
+          'is_active': false,
+          if (role == 'vendor') 'store_id': 'store-test-1',
+          if (role == 'vendor') 'store_name': payload['store_name']?.toString() ?? 'Test Store',
+        },
+      };
+    }
+    try {
+      final response = await http
+          .post(
+            _buildUri('partner_register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 12));
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode == 200 && decoded['ok'] == true) {
+          final jwtToken = decoded['token']?.toString();
+          if (jwtToken != null && jwtToken.isNotEmpty) {
+            setAuthToken(jwtToken);
+          }
+          return decoded;
+        }
+        _lastError = decoded['error']?.toString() ?? 'Registration failed (${response.statusCode})';
+        return decoded;
+      }
+    } catch (e) {
+      _lastError = 'Unable to connect to server. Please check your internet connection.';
+      debugPrint('HostingerApiClient.partnerRegister error: $e');
+    }
+    return null;
+  }
+
+  /// Sign in an existing Vendor or Rider partner using username/phone/email + password
+  Future<Map<String, dynamic>?> partnerLogin({
+    required String identifier,
+    required String password,
+    String? role,
+  }) async {
+    _lastError = null;
+    if (isTestEnvironment) {
+      if (password.length < 6) {
+        return {
+          'ok': false,
+          'error': 'Invalid username/phone or password',
+          'code': 'INVALID_CREDENTIALS',
+        };
+      }
+      const mockJwt = 'test_partner_jwt_header.test_partner_jwt_payload.test_sig';
+      setAuthToken(mockJwt);
+      final resolvedRole = (role == 'rider') ? 'rider' : 'vendor';
+      return {
+        'ok': true,
+        'token': mockJwt,
+        'expires_in': 7776000,
+        'user': {
+          'id': 'user-partner-test',
+          'phone': '+923451234567',
+          'username': identifier,
+          'full_name': 'Verified Partner',
+          'role': resolvedRole,
+          'status': 'approved',
+          'is_active': true,
+          if (resolvedRole == 'vendor') 'store_id': 'store-1',
+          if (resolvedRole == 'vendor') 'store_name': 'Test Store',
+        },
+      };
+    }
+    try {
+      final response = await http
+          .post(
+            _buildUri('partner_login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'password': password,
+              if (role != null && role.trim().isNotEmpty) 'role': role.trim().toLowerCase(),
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode == 200 && decoded['ok'] == true) {
+          final jwtToken = decoded['token']?.toString();
+          if (jwtToken != null && jwtToken.isNotEmpty) {
+            setAuthToken(jwtToken);
+          }
+          return decoded;
+        }
+        _lastError = decoded['error']?.toString() ?? 'Invalid username/phone or password';
+        return decoded;
+      }
+    } catch (e) {
+      _lastError = 'Unable to connect to server. Please check your internet connection.';
+      debugPrint('HostingerApiClient.partnerLogin error: $e');
     }
     return null;
   }
@@ -839,15 +1016,24 @@ class HostingerApiClient {
     return null;
   }
 
-  /// Update user approval status in admin (Protected action)
-  Future<bool> updateUserStatus(String userId, String status) async {
+  /// Update user approval status in admin (Protected action — sends both userId & storeId for atomic sync)
+  Future<bool> updateUserStatus(
+    String userId,
+    String status, {
+    String? storeId,
+  }) async {
     if (isTestEnvironment) return true;
     try {
       final response = await http
           .post(
             _buildUri('admin_update_user_status'),
             headers: _buildAdminHeaders(json: true),
-            body: jsonEncode({'id': userId, 'status': status}),
+            body: jsonEncode({
+              'id': userId,
+              if (userId.isNotEmpty) 'user_id': userId,
+              if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
+              'status': status,
+            }),
           )
           .timeout(const Duration(seconds: 8));
       if (response.statusCode == 401) {

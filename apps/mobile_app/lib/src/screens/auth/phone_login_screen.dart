@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'otp_verification_screen.dart';
-import 'vendor_registration_screen.dart';
-import 'rider_registration_screen.dart';
+import 'partner_auth_screen.dart';
 import '../role_selector_screen.dart';
 
 class PhoneLoginScreen extends StatefulWidget {
@@ -17,6 +16,7 @@ class PhoneLoginScreen extends StatefulWidget {
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   static const String _supportWhatsAppUrl = 'https://wa.me/923462417935';
 
+  final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   bool _isLoading = false;
@@ -35,6 +35,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   @override
   void dispose() {
     LocaleController.instance.removeListener(_onLocaleChanged);
+    _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
     super.dispose();
@@ -87,6 +88,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
       _errorMessage = null;
     });
 
+    final fullName = _nameController.text.trim();
     final formattedPhone = phone.startsWith('+92')
         ? phone
         : phone.startsWith('0')
@@ -97,6 +99,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
       formattedPhone,
       channel: 'email',
       email: email,
+      fullName: fullName.isNotEmpty ? fullName : null,
     );
 
     if (!mounted) return;
@@ -110,6 +113,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
             phoneNumber: formattedPhone,
             verificationChannel: 'email',
             email: email,
+            fullName: fullName.isNotEmpty ? fullName : null,
           ),
         ),
       );
@@ -241,6 +245,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             ),
                             Expanded(
                               child: TextField(
+                                key: const Key('login_phone_field'),
                                 controller: _phoneController,
                                 keyboardType: TextInputType.phone,
                                 textInputAction: TextInputAction.next,
@@ -274,6 +279,55 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
 
+                      // Customer Full Name Input Field (Matching Dark Theme)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B).withValues(alpha: 0.85),
+                          borderRadius: AppRadius.roundedLg,
+                          border: Border.all(color: Colors.white38, width: 1.2),
+                        ),
+                        child: Row(
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.xs),
+                              child: Icon(Icons.person_outline, color: Colors.white70, size: 20),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                key: const Key('login_name_field'),
+                                controller: _nameController,
+                                keyboardType: TextInputType.name,
+                                textCapitalization: TextCapitalization.words,
+                                textInputAction: TextInputAction.next,
+                                cursorColor: AppColors.primaryLight,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: const InputDecoration(
+                                  filled: false,
+                                  isDense: true,
+                                  hintText: 'Full Name (e.g. Muhammad Ahmad)',
+                                  hintStyle: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.normal,
+                                  ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  errorBorder: InputBorder.none,
+                                  disabledBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 14),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+
                       // Email Address Input Field (Matching Dark Theme — No White Fill or Border Overlap)
                       Container(
                         decoration: BoxDecoration(
@@ -289,6 +343,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             ),
                             Expanded(
                               child: TextField(
+                                key: const Key('login_email_field'),
                                 controller: _emailController,
                                 keyboardType: TextInputType.emailAddress,
                                 textInputAction: TextInputAction.done,
@@ -352,16 +407,19 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 
                       const SizedBox(height: AppSpacing.xl),
 
-                      // Partner Registration Row
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      // Partner Portal Row (Login / Join for Merchants & Riders)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
                         children: [
                           TextButton.icon(
                             onPressed: () {
                               Navigator.push<void>(
                                 context,
                                 MaterialPageRoute<void>(
-                                  builder: (context) => VendorRegistrationScreen(
+                                  builder: (context) => PartnerAuthScreen(
+                                    role: 'vendor',
                                     initialPhone: _phoneController.text.isNotEmpty
                                         ? '+92 ${_phoneController.text.trim()}'
                                         : null,
@@ -371,7 +429,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             },
                             icon: const Icon(Icons.storefront_outlined, color: AppColors.primaryLight, size: 16),
                             label: const Text(
-                              'Join as Merchant',
+                              'Merchant Login / Join',
                               style: TextStyle(color: AppColors.primaryLight, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),
@@ -381,7 +439,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                               Navigator.push<void>(
                                 context,
                                 MaterialPageRoute<void>(
-                                  builder: (context) => RiderRegistrationScreen(
+                                  builder: (context) => PartnerAuthScreen(
+                                    role: 'rider',
                                     initialPhone: _phoneController.text.isNotEmpty
                                         ? '+92 ${_phoneController.text.trim()}'
                                         : null,
@@ -391,7 +450,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             },
                             icon: const Icon(Icons.two_wheeler_outlined, color: AppColors.primaryLight, size: 16),
                             label: const Text(
-                              'Join as Rider',
+                              'Rider Login / Join',
                               style: TextStyle(color: AppColors.primaryLight, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),

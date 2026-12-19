@@ -10,17 +10,21 @@ enum ApprovalStatus { pending, approved, suspended, rejected }
 
 class AdminVendorApplication {
   final String id;
-  final String businessName;
-  final String ownerName;
-  final String phone;
-  final String category;
-  final String address;
+  String? userId;
+  String? storeId;
+  String businessName;
+  String ownerName;
+  String phone;
+  String category;
+  String address;
   double commissionRate;
   ApprovalStatus status;
   final DateTime appliedAt;
 
   AdminVendorApplication({
     required this.id,
+    this.userId,
+    this.storeId,
     required this.businessName,
     required this.ownerName,
     required this.phone,
@@ -337,55 +341,104 @@ class AdminDemoController extends ChangeNotifier {
   // GOVERNANCE ACTION METHODS
   // ----------------------------------------------------
 
+  final Set<String> _inFlightPartnerMutations = <String>{};
+
+  String _normalizePhone(String? raw) {
+    if (raw == null) return '';
+    var clean = raw.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (clean.startsWith('0')) {
+      clean = '+92${clean.substring(1)}';
+    } else if (clean.startsWith('92') && !clean.startsWith('+')) {
+      clean = '+$clean';
+    } else if (!clean.startsWith('+') && clean.length >= 10) {
+      clean = '+92$clean';
+    }
+    return clean;
+  }
+
+  Future<void> _pushVendorStatusMutation(AdminVendorApplication vendor, String statusStr) async {
+    final mutationKey = vendor.userId ?? vendor.storeId ?? vendor.id;
+    _inFlightPartnerMutations.add(mutationKey);
+    if (vendor.storeId != null) _inFlightPartnerMutations.add(vendor.storeId!);
+    if (vendor.userId != null) _inFlightPartnerMutations.add(vendor.userId!);
+    try {
+      await HostingerApiClient.instance.updateUserStatus(
+        vendor.userId ?? vendor.id,
+        statusStr,
+        storeId: vendor.storeId,
+      );
+    } finally {
+      _inFlightPartnerMutations.remove(mutationKey);
+      if (vendor.storeId != null) _inFlightPartnerMutations.remove(vendor.storeId!);
+      if (vendor.userId != null) _inFlightPartnerMutations.remove(vendor.userId!);
+    }
+  }
+
   void approveVendor(String id) {
-    final index = vendors.indexWhere((v) => v.id == id);
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
     if (index != -1) {
       vendors[index].status = ApprovalStatus.approved;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
+      unawaited(_pushVendorStatusMutation(vendors[index], 'approved'));
     }
   }
 
   void rejectVendor(String id) {
-    final index = vendors.indexWhere((v) => v.id == id);
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
     if (index != -1) {
       vendors[index].status = ApprovalStatus.rejected;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'rejected'));
+      unawaited(_pushVendorStatusMutation(vendors[index], 'rejected'));
     }
   }
 
   void suspendVendor(String id) {
-    final index = vendors.indexWhere((v) => v.id == id);
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
     if (index != -1) {
       vendors[index].status = ApprovalStatus.suspended;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'suspended'));
+      unawaited(_pushVendorStatusMutation(vendors[index], 'suspended'));
     }
   }
 
   void reactivateVendor(String id) {
-    final index = vendors.indexWhere((v) => v.id == id);
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
     if (index != -1) {
       vendors[index].status = ApprovalStatus.approved;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
+      unawaited(_pushVendorStatusMutation(vendors[index], 'approved'));
     }
   }
 
   void updateVendorCommission(String id, double commissionRate) {
-    final index = vendors.indexWhere((v) => v.id == id);
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
     if (index != -1) {
+      final v = vendors[index];
       final sanitized = commissionRate.clamp(0.0, 50.0).toDouble();
-      vendors[index].commissionRate = sanitized;
+      v.commissionRate = sanitized;
       notifyListeners();
+      final targetStoreId = (v.storeId != null && v.storeId!.isNotEmpty) ? v.storeId! : v.id;
       unawaited(HostingerApiClient.instance.saveStore({
-        'id': vendors[index].id,
-        'name': vendors[index].businessName,
+        'id': targetStoreId,
+        if (v.userId != null && v.userId!.isNotEmpty) 'owner_user_id': v.userId,
+        'name': v.businessName,
+        'owner_name': v.ownerName,
+        'phone': v.phone,
+        'category_name': v.category,
+        'address': v.address,
         'commission_rate': sanitized,
-        'status': vendors[index].status.name,
-        'is_active': vendors[index].status == ApprovalStatus.approved,
+        'status': v.status.name,
+        'is_active': v.status == ApprovalStatus.approved,
       }));
+    }
+  }
+
+  Future<void> _pushRiderStatusMutation(AdminRiderApplication rider, String statusStr) async {
+    _inFlightPartnerMutations.add(rider.id);
+    try {
+      await HostingerApiClient.instance.updateUserStatus(rider.id, statusStr);
+    } finally {
+      _inFlightPartnerMutations.remove(rider.id);
     }
   }
 
@@ -394,7 +447,7 @@ class AdminDemoController extends ChangeNotifier {
     if (index != -1) {
       riders[index].status = ApprovalStatus.approved;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
+      unawaited(_pushRiderStatusMutation(riders[index], 'approved'));
     }
   }
 
@@ -403,7 +456,7 @@ class AdminDemoController extends ChangeNotifier {
     if (index != -1) {
       riders[index].status = ApprovalStatus.rejected;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'rejected'));
+      unawaited(_pushRiderStatusMutation(riders[index], 'rejected'));
     }
   }
 
@@ -412,7 +465,7 @@ class AdminDemoController extends ChangeNotifier {
     if (index != -1) {
       riders[index].status = ApprovalStatus.suspended;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'suspended'));
+      unawaited(_pushRiderStatusMutation(riders[index], 'suspended'));
     }
   }
 
@@ -421,7 +474,7 @@ class AdminDemoController extends ChangeNotifier {
     if (index != -1) {
       riders[index].status = ApprovalStatus.approved;
       notifyListeners();
-      unawaited(HostingerApiClient.instance.updateUserStatus(id, 'approved'));
+      unawaited(_pushRiderStatusMutation(riders[index], 'approved'));
     }
   }
 
@@ -639,93 +692,208 @@ class AdminDemoController extends ChangeNotifier {
       if (totCust is num) platformTotalCustomers = totCust.toInt();
     }
 
+    // Build deterministic store lookup from btk_stores
     final rawStores = state['stores'];
-    if (rawStores is List && rawStores.isNotEmpty) {
-      for (final item in rawStores) {
-        final map = item is Map<String, dynamic>
-            ? item
-            : Map<String, dynamic>.from(item as Map);
-        final storeId = map['id']?.toString() ?? '';
-        final storeName = map['name']?.toString() ?? '';
-        if (storeId.isEmpty || storeName.isEmpty) continue;
-        final appStatus = _parseApprovalStatus((map['status'] ?? 'approved').toString());
-        final comm = (map['commission_rate'] as num?)?.toDouble();
+    final storeMaps = <Map<String, dynamic>>[];
+    final storeById = <String, Map<String, dynamic>>{};
+    final storeByOwnerId = <String, Map<String, dynamic>>{};
+    final storeByPhone = <String, Map<String, dynamic>>{};
+    final consumedStoreIds = <String>{};
 
-        final index = vendors.indexWhere((v) => v.id == storeId || v.businessName == storeName);
-        if (index != -1) {
-          vendors[index].status = appStatus;
-          if (comm != null) vendors[index].commissionRate = comm;
-        } else {
-          vendors.add(
-            AdminVendorApplication(
-              id: storeId,
-              businessName: storeName,
-              ownerName: map['owner_name']?.toString() ?? 'Verified Batkhela Merchant',
-              phone: map['phone']?.toString() ?? '+92 345 9876543',
-              category: map['category_name']?.toString() ?? 'Retail Store',
-              address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-              commissionRate: comm ?? settings.platformCommissionPercent,
-              status: appStatus,
-              appliedAt: DateTime.now().subtract(const Duration(days: 15)),
-            ),
-          );
+    if (rawStores is List) {
+      for (final item in rawStores) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final sid = map['id']?.toString().trim() ?? '';
+        if (sid.isEmpty) continue;
+        storeMaps.add(map);
+        storeById[sid] = map;
+        final ownerUid = (map['owner_user_id'] ?? map['user_id'])?.toString().trim() ?? '';
+        if (ownerUid.isNotEmpty) {
+          storeByOwnerId[ownerUid] = map;
+        }
+        final normPhone = _normalizePhone(map['phone']?.toString());
+        if (normPhone.isNotEmpty) {
+          storeByPhone[normPhone] = map;
         }
       }
     }
 
-    // Sync only governance partners (vendors and riders); customer accounts are omitted by API
+    // 1. Merge partner accounts (vendors & riders) deterministically using userId + storeId + normalized phone
     final rawUsers = state['users'];
     if (rawUsers is List && rawUsers.isNotEmpty) {
       for (final item in rawUsers) {
-        final map = item is Map<String, dynamic>
-            ? item
-            : Map<String, dynamic>.from(item as Map);
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
         final role = (map['role'] ?? '').toString().toLowerCase();
-        final id = (map['id'] ?? '').toString();
-        final approvalStatus = _parseApprovalStatus((map['status'] ?? 'pending').toString());
+        final uid = (map['id'] ?? '').toString().trim();
+        if (uid.isEmpty) continue;
+        final userPhoneRaw = map['phone']?.toString() ?? '';
+        final userPhoneNorm = _normalizePhone(userPhoneRaw);
+        final userStatus = _parseApprovalStatus((map['status'] ?? 'pending').toString());
 
         if (role == 'vendor') {
-          final idx = vendors.indexWhere((v) => v.id == id || v.phone == map['phone']);
-          if (idx != -1) {
-            vendors[idx].status = approvalStatus;
+          var linkedStoreId = map['store_id']?.toString().trim() ?? '';
+          Map<String, dynamic>? linkedStore;
+          if (linkedStoreId.isNotEmpty && storeById.containsKey(linkedStoreId)) {
+            linkedStore = storeById[linkedStoreId];
+          } else if (storeByOwnerId.containsKey(uid)) {
+            linkedStore = storeByOwnerId[uid];
+            linkedStoreId = linkedStore!['id']?.toString().trim() ?? '';
+          } else if (userPhoneNorm.isNotEmpty && storeByPhone.containsKey(userPhoneNorm)) {
+            linkedStore = storeByPhone[userPhoneNorm];
+            linkedStoreId = linkedStore!['id']?.toString().trim() ?? '';
+          }
+
+          if (linkedStoreId.isNotEmpty) {
+            consumedStoreIds.add(linkedStoreId);
+          }
+
+          final resolvedName = (linkedStore?['name']?.toString().trim().isNotEmpty == true)
+              ? linkedStore!['name'].toString().trim()
+              : (map['store_name']?.toString().trim().isNotEmpty == true
+                  ? map['store_name'].toString().trim()
+                  : (map['full_name']?.toString() ?? 'New Vendor'));
+          final resolvedOwner = map['full_name']?.toString().trim().isNotEmpty == true
+              ? map['full_name'].toString().trim()
+              : (linkedStore?['owner_name']?.toString() ?? 'Store Owner');
+          final resolvedCategory = map['category']?.toString().trim().isNotEmpty == true
+              ? map['category'].toString().trim()
+              : (linkedStore?['category_name']?.toString() ?? 'Restaurants & BBQ');
+          final resolvedAddress = map['address']?.toString().trim().isNotEmpty == true
+              ? map['address'].toString().trim()
+              : (linkedStore?['address']?.toString() ?? 'Main Bazaar, Batkhela');
+          final resolvedComm = (linkedStore?['commission_rate'] as num?)?.toDouble();
+
+          final isMutating = _inFlightPartnerMutations.contains(uid) ||
+              (linkedStoreId.isNotEmpty && _inFlightPartnerMutations.contains(linkedStoreId));
+
+          // Find any matching existing vendor row (by userId, storeId, or normalized phone)
+          final matchingIndices = <int>[];
+          for (var i = 0; i < vendors.length; i++) {
+            final v = vendors[i];
+            final sameUser = v.userId == uid || v.id == uid;
+            final sameStore = linkedStoreId.isNotEmpty &&
+                (v.storeId == linkedStoreId || v.id == linkedStoreId);
+            final samePhone = userPhoneNorm.isNotEmpty &&
+                _normalizePhone(v.phone) == userPhoneNorm;
+            if (sameUser || sameStore || samePhone) {
+              matchingIndices.add(i);
+            }
+          }
+
+          if (matchingIndices.isNotEmpty) {
+            final keepIdx = matchingIndices.first;
+            // Remove any accidental duplicate cards for the same merchant
+            for (var j = matchingIndices.length - 1; j >= 1; j--) {
+              vendors.removeAt(matchingIndices[j]);
+            }
+            final v = vendors[keepIdx];
+            v.userId = uid;
+            if (linkedStoreId.isNotEmpty) v.storeId = linkedStoreId;
+            v.businessName = resolvedName;
+            v.ownerName = resolvedOwner;
+            if (userPhoneRaw.isNotEmpty) v.phone = userPhoneRaw;
+            v.category = resolvedCategory;
+            v.address = resolvedAddress;
+            if (resolvedComm != null) v.commissionRate = resolvedComm;
+            if (!isMutating) {
+              v.status = userStatus;
+            }
           } else {
             vendors.insert(
               0,
               AdminVendorApplication(
-                id: id,
-                businessName: map['store_name']?.toString() ?? map['full_name']?.toString() ?? 'New Vendor',
-                ownerName: map['full_name']?.toString() ?? 'Store Owner',
-                phone: map['phone']?.toString() ?? '',
-                category: map['category']?.toString() ?? 'Restaurants & BBQ',
-                address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-                commissionRate: settings.platformCommissionPercent,
-                status: approvalStatus,
+                id: uid,
+                userId: uid,
+                storeId: linkedStoreId.isNotEmpty ? linkedStoreId : null,
+                businessName: resolvedName,
+                ownerName: resolvedOwner,
+                phone: userPhoneRaw,
+                category: resolvedCategory,
+                address: resolvedAddress,
+                commissionRate: resolvedComm ?? settings.platformCommissionPercent,
+                status: userStatus,
                 appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
               ),
             );
           }
         } else if (role == 'rider') {
-          final idx = riders.indexWhere((r) => r.id == id || r.phone == map['phone']);
+          final isMutating = _inFlightPartnerMutations.contains(uid);
+          final idx = riders.indexWhere(
+            (r) =>
+                r.id == uid ||
+                (userPhoneNorm.isNotEmpty && _normalizePhone(r.phone) == userPhoneNorm),
+          );
           if (idx != -1) {
-            riders[idx].status = approvalStatus;
+            if (!isMutating) {
+              riders[idx].status = userStatus;
+            }
           } else {
             riders.insert(
               0,
               AdminRiderApplication(
-                id: id,
+                id: uid,
                 riderName: map['full_name']?.toString() ?? 'New Rider',
-                phone: map['phone']?.toString() ?? '',
+                phone: userPhoneRaw,
                 cnic: map['cnic']?.toString() ?? '15402-XXXXXXX-X',
                 vehicleType: map['vehicle_type']?.toString() ?? 'Motorcycle (125cc)',
-                plateNumber: map['plate_number']?.toString() ?? 'BK-1234',
+                plateNumber: (map['plate_number'] ?? map['vehicle_number'])?.toString() ?? 'BK-1234',
                 rating: 5.0,
                 completedTrips: 0,
-                status: approvalStatus,
+                status: userStatus,
                 appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
               ),
             );
           }
         }
+      }
+    }
+
+    // 2. Sync any standalone stores from btk_stores not already paired with a btk_users vendor row
+    for (final map in storeMaps) {
+      final storeId = map['id']?.toString().trim() ?? '';
+      final storeName = map['name']?.toString().trim() ?? '';
+      if (storeId.isEmpty || storeName.isEmpty || consumedStoreIds.contains(storeId)) {
+        continue;
+      }
+      final appStatus = _parseApprovalStatus((map['status'] ?? 'approved').toString());
+      final comm = (map['commission_rate'] as num?)?.toDouble();
+      final ownerUid = (map['owner_user_id'] ?? map['user_id'])?.toString().trim();
+      final isMutating = _inFlightPartnerMutations.contains(storeId) ||
+          (ownerUid != null && _inFlightPartnerMutations.contains(ownerUid));
+
+      final index = vendors.indexWhere(
+        (v) =>
+            v.storeId == storeId ||
+            v.id == storeId ||
+            v.businessName.toLowerCase() == storeName.toLowerCase(),
+      );
+      if (index != -1) {
+        vendors[index].storeId = storeId;
+        if (ownerUid != null && ownerUid.isNotEmpty) {
+          vendors[index].userId = ownerUid;
+        }
+        if (!isMutating) {
+          vendors[index].status = appStatus;
+        }
+        if (comm != null) vendors[index].commissionRate = comm;
+      } else {
+        vendors.add(
+          AdminVendorApplication(
+            id: storeId,
+            userId: (ownerUid != null && ownerUid.isNotEmpty) ? ownerUid : null,
+            storeId: storeId,
+            businessName: storeName,
+            ownerName: map['owner_name']?.toString() ?? 'Verified Batkhela Merchant',
+            phone: map['phone']?.toString() ?? '+92 345 9876543',
+            category: map['category_name']?.toString() ?? 'Retail Store',
+            address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
+            commissionRate: comm ?? settings.platformCommissionPercent,
+            status: appStatus,
+            appliedAt: DateTime.now().subtract(const Duration(days: 15)),
+          ),
+        );
       }
     }
 

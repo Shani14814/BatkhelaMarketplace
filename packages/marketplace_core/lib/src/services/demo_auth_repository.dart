@@ -27,6 +27,7 @@ class DemoAuthRepository implements AuthRepository {
     String phone, {
     String channel = 'whatsapp',
     String? email,
+    String? fullName,
   }) async {
     // Handled in AuthService with HostingerApiClient.sendPhoneOtp
   }
@@ -35,10 +36,12 @@ class DemoAuthRepository implements AuthRepository {
   Future<UserProfile?> verifyPhoneOtp({
     required String phone,
     required String token,
+    String? fullName,
   }) async {
     final res = await HostingerApiClient.instance.verifyPhoneOtp(
       phone: phone,
       token: token,
+      fullName: fullName,
     );
 
     if (res == null || res['ok'] != true || res['user'] is! Map) {
@@ -53,10 +56,13 @@ class DemoAuthRepository implements AuthRepository {
 
     final userData = Map<String, dynamic>.from(res['user'] as Map);
     final userId = userData['id']?.toString() ?? 'user-${phone.replaceAll(RegExp(r'\D'), '')}';
-    final fullName = userData['full_name']?.toString() ?? 'Batkhela Customer';
+    final resolvedFullName = userData['full_name']?.toString() ?? 'Batkhela Customer';
     final roleStr = userData['role']?.toString() ?? 'customer';
     final role = UserRole.fromString(roleStr);
     final storeId = userData['store_id']?.toString();
+    final storeName = (userData['store_name'] ?? userData['business_name'])?.toString();
+    final email = userData['email']?.toString();
+    final username = userData['username']?.toString();
     final statusStr = userData['status']?.toString();
     final isActive = userData['is_active'] as bool? ??
         (statusStr == null ||
@@ -66,9 +72,12 @@ class DemoAuthRepository implements AuthRepository {
     _currentProfile = UserProfile(
       id: userId,
       phone: userData['phone']?.toString() ?? phone,
-      fullName: fullName,
+      fullName: resolvedFullName,
+      email: (email != null && email.trim().isNotEmpty) ? email.trim() : null,
+      username: (username != null && username.trim().isNotEmpty) ? username.trim() : null,
       role: role,
       storeId: storeId,
+      storeName: (storeName != null && storeName.trim().isNotEmpty) ? storeName.trim() : null,
       status: statusStr,
       isActive: isActive,
       createdAt: DateTime.tryParse(userData['created_at']?.toString() ?? '') ?? DateTime.now(),

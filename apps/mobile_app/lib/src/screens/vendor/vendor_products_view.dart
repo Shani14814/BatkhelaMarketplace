@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import '../../data/vendor_demo_data.dart';
+import '../../services/live_sync_controller.dart';
 
 class VendorProductsView extends StatefulWidget {
   const VendorProductsView({super.key});
@@ -334,8 +336,17 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                   value: product.isAvailable,
                   activeThumbColor: AppColors.primary,
                   activeTrackColor: AppColors.softCyan,
-                  onChanged: (_) {
-                    VendorDemoController.instance.toggleProductAvailability(product.id);
+                  onChanged: (_) async {
+                    final err = await VendorDemoController.instance
+                        .toggleProductAvailability(product.id);
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(err),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                    }
                   },
                 ),
                 Text(
@@ -367,12 +378,20 @@ class _VendorProductsViewState extends State<VendorProductsView> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
-            onPressed: () {
-              VendorDemoController.instance.deleteProduct(product.id);
+            onPressed: () async {
               Navigator.pop(dialogCtx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('"${product.name}" removed from inventory.')),
-              );
+              final err = await VendorDemoController.instance.deleteProduct(product.id);
+              if (!context.mounted) return;
+              if (err == null) {
+                unawaited(LiveSyncController.instance.syncNow());
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('"${product.name}" removed from inventory.')),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(err), backgroundColor: AppColors.error),
+                );
+              }
             },
             child: const Text('Delete'),
           ),
@@ -882,10 +901,10 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                       return;
                                     }
 
+                                    setModalState(() => isUploading = true);
                                     String finalImageUrl = selectedImageUrl;
 
                                     if (localImageBytes != null) {
-                                      setModalState(() => isUploading = true);
                                       try {
                                         final prodId = product?.id ?? 'prod_${DateTime.now().millisecondsSinceEpoch}';
                                         final uploadedUrl = await HostingerApiClient.instance.uploadImage(
@@ -897,7 +916,10 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                       } catch (e) {
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('Image upload failed: $e')),
+                                            SnackBar(
+                                              content: Text('Image upload failed: $e'),
+                                              backgroundColor: AppColors.error,
+                                            ),
                                           );
                                         }
                                         setModalState(() => isUploading = false);
@@ -905,8 +927,9 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                       }
                                     }
 
+                                    final String? saveError;
                                     if (isEditing) {
-                                      VendorDemoController.instance.editProduct(
+                                      saveError = await VendorDemoController.instance.editProduct(
                                         id: product.id,
                                         name: name,
                                         category: cat.isEmpty ? 'General' : cat,
@@ -918,7 +941,7 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                         isAvailable: isAvailable,
                                       );
                                     } else {
-                                      VendorDemoController.instance.addProduct(
+                                      saveError = await VendorDemoController.instance.addProduct(
                                         name: name,
                                         category: cat.isEmpty ? 'General' : cat,
                                         price: price,
@@ -926,18 +949,32 @@ class _VendorProductsViewState extends State<VendorProductsView> {
                                         description: desc,
                                         imageUrl: finalImageUrl,
                                         stockQuantity: stock,
+                                        isAvailable: isAvailable,
                                       );
                                     }
 
-                                    if (context.mounted) {
-                                      Navigator.of(sheetContext).pop();
+                                    if (!context.mounted) return;
+                                    if (saveError != null) {
+                                      setModalState(() => isUploading = false);
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
-                                          content: Text(isEditing ? 'Product updated successfully!' : 'Product added to store inventory!'),
-                                          backgroundColor: AppColors.success,
+                                          content: Text(saveError),
+                                          backgroundColor: AppColors.error,
                                         ),
                                       );
+                                      return;
                                     }
+
+                                    unawaited(LiveSyncController.instance.syncNow());
+                                    if (sheetContext.mounted) {
+                                      Navigator.of(sheetContext).pop();
+                                    }
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(isEditing ? 'Product updated successfully!' : 'Product added to store inventory!'),
+                                        backgroundColor: AppColors.success,
+                                      ),
+                                    );
                                   },
                             child: isUploading
                                 ? const SizedBox(

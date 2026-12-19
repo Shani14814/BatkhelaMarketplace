@@ -259,6 +259,15 @@ try {
 try {
     $pdo->exec("ALTER TABLE btk_otps ADD COLUMN email VARCHAR(191) NULL AFTER channel");
 } catch (Throwable $_) {}
+try {
+    $pdo->exec("ALTER TABLE btk_otps ADD COLUMN full_name VARCHAR(128) NULL AFTER email");
+} catch (Throwable $_) {}
+try {
+    $pdo->exec("ALTER TABLE btk_users ADD COLUMN username VARCHAR(64) NULL AFTER phone");
+} catch (Throwable $_) {}
+try {
+    $pdo->exec("ALTER TABLE btk_users ADD INDEX idx_user_username (username)");
+} catch (Throwable $_) {}
 
 $action = $_GET['action'] ?? 'state';
 $rawBody = file_get_contents('php://input');
@@ -311,27 +320,46 @@ function base64UrlDecode(string $data): string {
     return $decoded === false ? '' : $decoded;
 }
 
-function resolveVendorStoreId(PDO $pdo, array $userData): ?string {
+function isPlaceholderFullName(string $name): bool {
+    $norm = strtolower(trim($name));
+    return $norm === ''
+        || in_array($norm, ['marketplace user', 'batkhela customer', 'batkhela user', 'user', 'customer'], true);
+}
+
+function getDefaultJwtTtlForRole(string $role): int {
+    $r = strtolower(trim($role));
+    if ($r === 'super_admin' || $r === 'admin') {
+        return 86400; // 24 hours for admin web console
+    }
+    return 7776000; // 90 days sliding session for customer/vendor/rider mobile sessions
+}
+
+function resolveVendorStoreId(PDO $pdo, array $userData, string $userId = ''): ?string {
     $storeId = trim((string)($userData['store_id'] ?? ''));
     if ($storeId !== '') {
         return $storeId;
     }
     $phone = normalizePhone($userData['phone'] ?? '');
-    if ($phone !== '') {
-        $rows = $pdo->query("SELECT id, data_json FROM btk_stores")->fetchAll();
-        foreach ($rows as $r) {
-            $s = json_decode($r['data_json'], true);
-            if (is_array($s) && normalizePhone($s['phone'] ?? '') === $phone) {
-                return (string)$r['id'];
-            }
+    $rows = $pdo->query("SELECT id, data_json FROM btk_stores")->fetchAll();
+    foreach ($rows as $r) {
+        $s = json_decode($r['data_json'], true);
+        if (!is_array($s)) {
+            continue;
+        }
+        if ($userId !== '' && trim((string)($s['owner_user_id'] ?? $s['user_id'] ?? '')) === $userId) {
+            return (string)$r['id'];
+        }
+        if ($phone !== '' && normalizePhone($s['phone'] ?? '') === $phone) {
+            return (string)$r['id'];
         }
     }
     return null;
 }
 
-function generateJwtToken(array $user, int $ttlSeconds = 86400): string {
+function generateJwtToken(array $user, ?int $ttlSeconds = null): string {
     $now = time();
     $role = (string)($user['role'] ?? 'customer');
+    $effectiveTtl = $ttlSeconds ?? getDefaultJwtTtlForRole($role);
     $userId = (string)($user['id'] ?? $user['user_id'] ?? '');
     $status = (string)($user['status'] ?? ($role === 'vendor' || $role === 'rider' ? 'pending' : 'active'));
     $storeId = isset($user['store_id']) && trim((string)$user['store_id']) !== ''
@@ -344,12 +372,13 @@ function generateJwtToken(array $user, int $ttlSeconds = 86400): string {
         'user_id' => $userId,
         'phone' => (string)($user['phone'] ?? ''),
         'email' => (string)($user['email'] ?? ''),
+        'username' => (string)($user['username'] ?? ''),
         'role' => $role,
         'store_id' => $role === 'vendor' ? $storeId : null,
         'status' => $status,
         'name' => (string)($user['full_name'] ?? $user['name'] ?? 'Marketplace User'),
         'iat' => $now,
-        'exp' => $now + $ttlSeconds,
+        'exp' => $now + $effectiveTtl,
         'jti' => bin2hex(random_bytes(16)),
     ];
 
@@ -432,11 +461,12 @@ function verifyAuthToken(?PDO $pdo = null): ?array {
                 $userData = [];
             }
 
-            $dbRole = (string)($userRow['role'] ?? $userData['role'] ?? 'customer');
+            $dbRole = strtolower((string)($userRow['role'] ?? $userData['role'] ?? 'customer'));
             $dbStatus = strtolower((string)($userRow['status'] ?? $userData['status'] ?? 'active'));
-            $isActiveFlag = isset($userData['is_active'])
-                ? (bool)$userData['is_active']
-                : ($dbStatus === 'active' || $dbStatus === 'approved');
+            $isApprovedOrActive = in_array($dbStatus, ['active', 'approved'], true);
+            $isActiveFlag = $isApprovedOrActive
+                ? true
+                : (isset($userData['is_active']) ? (bool)$userData['is_active'] : false);
 
             $payload['role'] = $dbRole;
             $payload['status'] = $dbStatus;
@@ -445,7 +475,7 @@ function verifyAuthToken(?PDO $pdo = null): ?array {
 
             if ($dbRole === 'vendor') {
                 $userData['phone'] = $payload['phone'];
-                $payload['store_id'] = resolveVendorStoreId($pdo, $userData);
+                $payload['store_id'] = resolveVendorStoreId($pdo, $userData, $userId);
             } else {
                 $payload['store_id'] = null;
             }
@@ -454,7 +484,7 @@ function verifyAuthToken(?PDO $pdo = null): ?array {
                 $payload['_disabled'] = true;
             } elseif ($dbStatus === 'pending') {
                 $payload['_pending'] = true;
-            } elseif (!in_array($dbStatus, ['active', 'approved'], true) || !$isActiveFlag) {
+            } elseif (!$isApprovedOrActive || !$isActiveFlag) {
                 $payload['_disabled'] = true;
             }
         } catch (Throwable $e) {
@@ -858,14 +888,16 @@ try {
         // Skip downloading full product catalogs for Admin governance polling
         $products = [];
         if (!$isAdmin) {
-            $productsRows = $pdo->query("SELECT data_json FROM btk_products ORDER BY updated_at DESC, id ASC")->fetchAll();
+            $productsRows = $pdo->query("SELECT vendor_id, data_json FROM btk_products ORDER BY updated_at DESC, id ASC")->fetchAll();
             foreach ($productsRows as $r) {
                 $decoded = json_decode($r['data_json'], true);
                 if (!is_array($decoded)) {
                     continue;
                 }
-                $pVendorId = (string)($decoded['vendor_id'] ?? '');
-                if (isset($visibleStoreIds[$pVendorId])) {
+                $pVendorId = trim((string)($decoded['vendor_id'] ?? $decoded['store_id'] ?? $r['vendor_id'] ?? ''));
+                if ($pVendorId !== '' && isset($visibleStoreIds[$pVendorId])) {
+                    $decoded['vendor_id'] = $pVendorId;
+                    $decoded['store_id'] = $pVendorId;
                     $products[] = $decoded;
                 }
             }
@@ -1045,11 +1077,11 @@ try {
     }
 
     // ----------------------------------------------------
-    // ACTION: ME (Fetch current authenticated user + live approval status + refreshed JWT)
+    // ACTION: ME (Fetch current authenticated user + live approval status + refreshed sliding JWT)
     // ----------------------------------------------------
     if ($action === 'me') {
         $claims = requireAuth($pdo, false);
-        $stmtMe = $pdo->prepare("SELECT data_json FROM btk_users WHERE id = :id LIMIT 1");
+        $stmtMe = $pdo->prepare("SELECT id, phone, username, full_name, role, status, data_json, created_at, updated_at FROM btk_users WHERE id = :id LIMIT 1");
         $stmtMe->execute([':id' => (string)$claims['user_id']]);
         $row = $stmtMe->fetch();
         if (!$row) {
@@ -1060,16 +1092,65 @@ try {
             $userData = [];
         }
         unset($userData['password_hash']);
-        $userData['role'] = $claims['role'];
-        $userData['status'] = $claims['status'];
-        if (!empty($claims['store_id'])) {
-            $userData['store_id'] = $claims['store_id'];
+
+        $userId = (string)$row['id'];
+        $userRole = strtolower((string)($row['role'] ?: ($claims['role'] ?? 'customer')));
+        $userStatus = strtolower((string)($row['status'] ?: ($claims['status'] ?? 'active')));
+
+        $userData['id'] = $userId;
+        $userData['phone'] = (string)($row['phone'] ?: ($userData['phone'] ?? ''));
+        if (!empty($row['username'])) {
+            $userData['username'] = (string)$row['username'];
         }
-        $freshToken = generateJwtToken($userData, 86400);
+        $userData['full_name'] = (string)($row['full_name'] ?: ($userData['full_name'] ?? 'Marketplace User'));
+        $userData['role'] = $userRole;
+        $userData['status'] = $userStatus;
+
+        if ($userRole === 'vendor') {
+            $resolvedStoreId = resolveVendorStoreId($pdo, $userData, $userId);
+            if ($resolvedStoreId !== null && $resolvedStoreId !== '') {
+                $userData['store_id'] = $resolvedStoreId;
+                $stmtStore = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :sid LIMIT 1");
+                $stmtStore->execute([':sid' => $resolvedStoreId]);
+                $sRow = $stmtStore->fetch();
+                if ($sRow) {
+                    $sData = json_decode($sRow['data_json'], true);
+                    if (is_array($sData)) {
+                        if (!empty($sData['name'])) {
+                            $userData['store_name'] = (string)$sData['name'];
+                        }
+                        $storeStatus = strtolower((string)($sData['status'] ?? ''));
+                        // Reconcile legacy split-brain where store was approved before atomic sync
+                        if ($userStatus === 'pending' && in_array($storeStatus, ['approved', 'active'], true)) {
+                            $userStatus = 'approved';
+                            $userData['status'] = 'approved';
+                            $userData['is_active'] = true;
+                            $rawForUpdate = json_decode($row['data_json'], true);
+                            if (!is_array($rawForUpdate)) {
+                                $rawForUpdate = [];
+                            }
+                            $rawForUpdate['status'] = 'approved';
+                            $rawForUpdate['is_active'] = true;
+                            $rawForUpdate['store_id'] = $resolvedStoreId;
+                            $rawForUpdate['updated_at'] = gmdate('c');
+                            $stmtSyncU = $pdo->prepare("UPDATE btk_users SET status = 'approved', data_json = :dj WHERE id = :id");
+                            $stmtSyncU->execute([
+                                ':dj' => json_encode($rawForUpdate, JSON_UNESCAPED_UNICODE),
+                                ':id' => $userId,
+                            ]);
+                        }
+                    }
+                }
+            }
+        }
+
+        $userData['is_active'] = in_array($userStatus, ['active', 'approved'], true);
+        $ttl = getDefaultJwtTtlForRole($userRole);
+        $freshToken = generateJwtToken($userData, $ttl);
         echo json_encode([
             'ok' => true,
             'token' => $freshToken,
-            'expires_in' => 86400,
+            'expires_in' => $ttl,
             'user' => $userData,
         ]);
         exit;
@@ -1098,6 +1179,11 @@ try {
             sendJsonError(400, 'Email address is required when using Email OTP', 'MISSING_EMAIL');
         }
 
+        $requestedFullName = trim((string)($body['full_name'] ?? $body['name'] ?? $_GET['full_name'] ?? ''));
+        if (isPlaceholderFullName($requestedFullName)) {
+            $requestedFullName = '';
+        }
+
         $otp = (string)random_int(100000, 999999);
         $otpHash = hash('sha256', $otp . '|' . $phone);
         $expiresAt = date('Y-m-d H:i:s', time() + 600); // 10 minutes expiry
@@ -1108,14 +1194,15 @@ try {
 
         // Insert fresh hashed OTP record
         $stmtIns = $pdo->prepare("
-            INSERT INTO btk_otps (phone, otp_code, channel, email, is_verified, expires_at)
-            VALUES (:phone, :otp_hash, :channel, :email, 0, :expires_at)
+            INSERT INTO btk_otps (phone, otp_code, channel, email, full_name, is_verified, expires_at)
+            VALUES (:phone, :otp_hash, :channel, :email, :full_name, 0, :expires_at)
         ");
         $stmtIns->execute([
             ':phone' => $phone,
             ':otp_hash' => $otpHash,
             ':channel' => $channel,
             ':email' => $email !== '' ? $email : null,
+            ':full_name' => $requestedFullName !== '' ? $requestedFullName : null,
             ':expires_at' => $expiresAt,
         ]);
 
@@ -1127,6 +1214,7 @@ try {
             'phone' => $phone,
             'channel' => $channel,
             'email' => $email !== '' ? $email : null,
+            'full_name' => $requestedFullName !== '' ? $requestedFullName : null,
             'expires_in_seconds' => 600,
             'timestamp' => gmdate('c'),
         ];
@@ -1200,7 +1288,7 @@ try {
 
         // Fetch matching active OTP record (supports SHA-256 hashed OTP or legacy plaintext row)
         $stmtFindOtp = $pdo->prepare("
-            SELECT id, email
+            SELECT id, email, full_name
             FROM btk_otps
             WHERE phone = :phone
               AND (otp_code = :otp_hash OR otp_code = :otp_plain)
@@ -1231,9 +1319,14 @@ try {
         }
 
         $verifiedEmail = is_array($matchedOtpRow) ? trim((string)($matchedOtpRow['email'] ?? '')) : '';
+        $bodyFullName = trim((string)($body['full_name'] ?? $body['name'] ?? $_GET['full_name'] ?? ''));
+        $otpFullName = is_array($matchedOtpRow) ? trim((string)($matchedOtpRow['full_name'] ?? '')) : '';
+        $providedFullName = !isPlaceholderFullName($bodyFullName)
+            ? $bodyFullName
+            : (!isPlaceholderFullName($otpFullName) ? $otpFullName : '');
 
         // Look up user profile in btk_users
-        $stmtU = $pdo->prepare("SELECT id, phone, full_name, role, status, data_json FROM btk_users WHERE phone = :phone LIMIT 1");
+        $stmtU = $pdo->prepare("SELECT id, phone, username, full_name, role, status, data_json FROM btk_users WHERE phone = :phone LIMIT 1");
         $stmtU->execute([':phone' => $phone]);
         $userRow = $stmtU->fetch();
 
@@ -1244,17 +1337,48 @@ try {
             }
             $userData['id'] = (string)$userRow['id'];
             $userData['phone'] = (string)$userRow['phone'];
-            $userData['full_name'] = (string)($userRow['full_name'] ?: ($userData['full_name'] ?? 'Marketplace User'));
+            if (!empty($userRow['username']) && empty($userData['username'])) {
+                $userData['username'] = (string)$userRow['username'];
+            }
+            $existingName = trim((string)($userRow['full_name'] ?: ($userData['full_name'] ?? '')));
+            $needsUpdate = false;
+            if ($providedFullName !== '' && isPlaceholderFullName($existingName)) {
+                $existingName = $providedFullName;
+                $needsUpdate = true;
+            }
+            if ($existingName === '') {
+                $existingName = 'Marketplace User';
+            }
+            $userData['full_name'] = $existingName;
+            if ($verifiedEmail !== '' && empty($userData['email'])) {
+                $userData['email'] = $verifiedEmail;
+                $needsUpdate = true;
+            }
             $userData['role'] = (string)($userRow['role'] ?: ($userData['role'] ?? 'customer'));
             $userData['status'] = (string)($userRow['status'] ?: ($userData['status'] ?? 'active'));
             $userData['is_active'] = in_array(strtolower($userData['status']), ['active', 'approved'], true);
+
+            if ($needsUpdate) {
+                $userData['updated_at'] = gmdate('c');
+                $stmtUpdUser = $pdo->prepare("
+                    UPDATE btk_users
+                    SET full_name = :full_name, data_json = :data_json
+                    WHERE id = :id
+                ");
+                $stmtUpdUser->execute([
+                    ':full_name' => $userData['full_name'],
+                    ':data_json' => json_encode($userData, JSON_UNESCAPED_UNICODE),
+                    ':id' => $userData['id'],
+                ]);
+            }
         } else {
             $cleanDigits = preg_replace('/[^0-9]/', '', $phone);
             $userId = 'user-' . substr($cleanDigits, -7) . '-' . random_int(100, 999);
+            $resolvedNewName = $providedFullName !== '' ? $providedFullName : 'Marketplace User';
             $userData = [
                 'id' => $userId,
                 'phone' => $phone,
-                'full_name' => 'Marketplace User',
+                'full_name' => $resolvedNewName,
                 'role' => 'customer',
                 'status' => 'active',
                 'is_active' => true,
@@ -1279,21 +1403,302 @@ try {
         }
 
         if (($userData['role'] ?? '') === 'vendor') {
-            $resolvedStoreId = resolveVendorStoreId($pdo, $userData);
+            $resolvedStoreId = resolveVendorStoreId($pdo, $userData, (string)$userData['id']);
             if ($resolvedStoreId !== null) {
                 $userData['store_id'] = $resolvedStoreId;
             }
         }
         unset($userData['password_hash']);
 
-        $jwtToken = generateJwtToken($userData, 86400);
+        $ttl = getDefaultJwtTtlForRole((string)($userData['role'] ?? 'customer'));
+        $jwtToken = generateJwtToken($userData, $ttl);
 
         echo json_encode([
             'ok' => true,
             'verified' => true,
             'token' => $jwtToken,
-            'expires_in' => 86400,
+            'expires_in' => $ttl,
             'user' => $userData,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: PARTNER REGISTER (Vendor / Rider Account Creation with Username + Password + 90-Day JWT)
+    // ----------------------------------------------------
+    if ($action === 'partner_register') {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            sendJsonError(405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+        }
+
+        $role = strtolower(trim((string)($body['role'] ?? '')));
+        if (!in_array($role, ['vendor', 'rider'], true)) {
+            sendJsonError(400, 'Role must be vendor or rider', 'INVALID_ROLE');
+        }
+
+        $fullName = trim((string)($body['full_name'] ?? $body['name'] ?? ''));
+        if ($fullName === '' || strlen($fullName) < 2) {
+            sendJsonError(400, 'Please enter your full name', 'MISSING_FULL_NAME');
+        }
+
+        $username = strtolower(trim((string)($body['username'] ?? '')));
+        if (!preg_match('/^[a-z0-9._-]{3,32}$/', $username)) {
+            sendJsonError(400, 'Username must be 3-32 characters (letters, numbers, dot, underscore, hyphen)', 'INVALID_USERNAME');
+        }
+
+        $password = (string)($body['password'] ?? '');
+        if (strlen($password) < 6) {
+            sendJsonError(400, 'Password must be at least 6 characters long', 'WEAK_PASSWORD');
+        }
+
+        $phone = normalizePhone($body['phone'] ?? '');
+        if ($phone === '' || strlen($phone) < 9) {
+            sendJsonError(400, 'Please enter a valid Pakistani mobile number', 'INVALID_PHONE');
+        }
+
+        $email = trim(strtolower((string)($body['email'] ?? '')));
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            sendJsonError(400, 'Please provide a valid email address', 'INVALID_EMAIL');
+        }
+
+        $storeName = trim((string)($body['store_name'] ?? $body['business_name'] ?? ''));
+        if ($role === 'vendor' && $storeName === '') {
+            sendJsonError(400, 'Store / business name is required for merchants', 'MISSING_STORE_NAME');
+        }
+
+        // Check uniqueness of username and normalized phone across btk_users
+        $existingUsers = $pdo->query("SELECT id, phone, username, data_json FROM btk_users")->fetchAll();
+        foreach ($existingUsers as $eu) {
+            $euData = json_decode($eu['data_json'], true);
+            if (!is_array($euData)) {
+                $euData = [];
+            }
+            $existingUsername = strtolower(trim((string)($eu['username'] ?? $euData['username'] ?? '')));
+            if ($existingUsername !== '' && $existingUsername === $username) {
+                sendJsonError(409, 'Username already taken', 'USERNAME_TAKEN');
+            }
+            $existingPhone = normalizePhone($eu['phone'] ?? $euData['phone'] ?? '');
+            if ($existingPhone !== '' && $existingPhone === $phone) {
+                sendJsonError(409, 'Phone number already registered. Please sign in.', 'PHONE_TAKEN');
+            }
+        }
+
+        $cleanDigits = preg_replace('/[^0-9]/', '', $phone);
+        $userId = 'user-' . substr($cleanDigits, -7) . '-' . random_int(100, 999);
+        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+        $nowIso = gmdate('c');
+
+        $userData = [
+            'id' => $userId,
+            'phone' => $phone,
+            'username' => $username,
+            'full_name' => $fullName,
+            'role' => $role,
+            'status' => 'pending',
+            'is_active' => false,
+            'password_hash' => $passwordHash,
+            'created_at' => $nowIso,
+            'updated_at' => $nowIso,
+        ];
+        if ($email !== '') {
+            $userData['email'] = $email;
+        }
+        $cnic = trim((string)($body['cnic'] ?? ''));
+        if ($cnic !== '') {
+            $userData['cnic'] = $cnic;
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $storeData = null;
+            if ($role === 'vendor') {
+                $storeCategory = trim((string)($body['store_category'] ?? $body['category'] ?? 'Restaurants & BBQ'));
+                $storeAddress = trim((string)($body['store_address'] ?? $body['address'] ?? 'Main GT Road, Batkhela'));
+                $prepTime = trim((string)($body['prep_time'] ?? '20-30 min'));
+                $logoUrl = trim((string)($body['logo_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80'));
+                $bannerUrl = trim((string)($body['banner_url'] ?? $logoUrl));
+
+                $candidateStoreId = 'store-' . substr($cleanDigits, -5);
+                $stmtChkSid = $pdo->prepare("SELECT id FROM btk_stores WHERE id = :sid LIMIT 1");
+                $stmtChkSid->execute([':sid' => $candidateStoreId]);
+                if ($stmtChkSid->fetch()) {
+                    $candidateStoreId = $candidateStoreId . '-' . random_int(100, 999);
+                }
+
+                $userData['store_id'] = $candidateStoreId;
+                $userData['store_name'] = $storeName;
+                $userData['category'] = $storeCategory;
+                $userData['address'] = $storeAddress;
+                $userData['prep_time'] = $prepTime;
+                $userData['logo_url'] = $logoUrl;
+
+                $storeData = [
+                    'id' => $candidateStoreId,
+                    'owner_user_id' => $userId,
+                    'name' => $storeName,
+                    'owner_name' => $fullName,
+                    'phone' => $phone,
+                    'category_name' => $storeCategory,
+                    'address' => $storeAddress,
+                    'logo_url' => $logoUrl,
+                    'banner_url' => $bannerUrl,
+                    'rating' => 4.9,
+                    'is_active' => false,
+                    'is_open' => true,
+                    'delivery_time' => $prepTime,
+                    'sort_order' => 50,
+                    'status' => 'pending',
+                ];
+
+                $stmtInsStore = $pdo->prepare("
+                    INSERT INTO btk_stores (id, sort_order, data_json)
+                    VALUES (:id, 50, :data_json)
+                ");
+                $stmtInsStore->execute([
+                    ':id' => $candidateStoreId,
+                    ':data_json' => json_encode($storeData, JSON_UNESCAPED_UNICODE),
+                ]);
+            } else {
+                // Rider details
+                $userData['vehicle_type'] = trim((string)($body['vehicle_type'] ?? 'Motorcycle (125cc)'));
+                $userData['vehicle_model'] = trim((string)($body['vehicle_model'] ?? 'Honda CG 125'));
+                $plateNumber = trim((string)($body['vehicle_number'] ?? $body['plate_number'] ?? ''));
+                $userData['plate_number'] = $plateNumber;
+                $userData['vehicle_number'] = $plateNumber;
+                $userData['license_number'] = trim((string)($body['license_number'] ?? ''));
+                $userData['preferred_zone'] = trim((string)($body['preferred_zone'] ?? 'Main Bazaar & Hospital Road'));
+            }
+
+            $stmtInsUser = $pdo->prepare("
+                INSERT INTO btk_users (id, phone, username, full_name, role, status, data_json)
+                VALUES (:id, :phone, :username, :full_name, :role, 'pending', :data_json)
+            ");
+            $stmtInsUser->execute([
+                ':id' => $userId,
+                ':phone' => $phone,
+                ':username' => $username,
+                ':full_name' => $fullName,
+                ':role' => $role,
+                ':data_json' => json_encode($userData, JSON_UNESCAPED_UNICODE),
+            ]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $publicUser = $userData;
+        unset($publicUser['password_hash']);
+        $ttl = getDefaultJwtTtlForRole($role);
+        $jwtToken = generateJwtToken($publicUser, $ttl);
+
+        echo json_encode([
+            'ok' => true,
+            'message' => 'Registration submitted for Super Admin review',
+            'token' => $jwtToken,
+            'expires_in' => $ttl,
+            'user' => $publicUser,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: PARTNER LOGIN (Vendor / Rider Username, Phone, or Email + Password Login)
+    // ----------------------------------------------------
+    if ($action === 'partner_login') {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            sendJsonError(405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
+        }
+
+        $identifier = trim((string)($body['identifier'] ?? $body['username'] ?? $body['phone'] ?? $body['email'] ?? ''));
+        $password = (string)($body['password'] ?? '');
+        $roleFilter = strtolower(trim((string)($body['role'] ?? '')));
+
+        if ($identifier === '' || $password === '') {
+            sendJsonError(400, 'Please enter your username/phone and password', 'MISSING_CREDENTIALS');
+        }
+
+        $identifierLower = strtolower($identifier);
+        $identifierPhone = normalizePhone($identifier);
+
+        if (in_array($roleFilter, ['vendor', 'rider'], true)) {
+            $stmtPartners = $pdo->prepare("SELECT id, phone, username, full_name, role, status, data_json FROM btk_users WHERE role = :role");
+            $stmtPartners->execute([':role' => $roleFilter]);
+        } else {
+            $stmtPartners = $pdo->query("SELECT id, phone, username, full_name, role, status, data_json FROM btk_users WHERE role IN ('vendor', 'rider')");
+        }
+        $partnerRows = $stmtPartners->fetchAll();
+
+        $matchedUser = null;
+        foreach ($partnerRows as $row) {
+            $data = json_decode($row['data_json'], true);
+            if (!is_array($data)) {
+                continue;
+            }
+            $uName = strtolower(trim((string)($row['username'] ?? $data['username'] ?? '')));
+            $uEmail = strtolower(trim((string)($data['email'] ?? '')));
+            $uPhone = normalizePhone($row['phone'] ?? $data['phone'] ?? '');
+
+            $idMatches = ($uName !== '' && $uName === $identifierLower)
+                || ($uEmail !== '' && $uEmail === $identifierLower)
+                || ($identifierPhone !== '' && strlen($identifierPhone) >= 9 && $uPhone === $identifierPhone);
+
+            if (!$idMatches) {
+                continue;
+            }
+
+            $hash = (string)($data['password_hash'] ?? '');
+            if ($hash !== '' && password_verify($password, $hash)) {
+                $userRole = strtolower((string)($row['role'] ?: ($data['role'] ?? 'vendor')));
+                $userStatus = strtolower((string)($row['status'] ?: ($data['status'] ?? 'pending')));
+                $data['id'] = (string)$row['id'];
+                $data['phone'] = (string)($row['phone'] ?: ($data['phone'] ?? ''));
+                if ($uName !== '') {
+                    $data['username'] = $uName;
+                }
+                $data['full_name'] = (string)($row['full_name'] ?: ($data['full_name'] ?? 'Partner'));
+                $data['role'] = $userRole;
+                $data['status'] = $userStatus;
+                $data['is_active'] = in_array($userStatus, ['active', 'approved'], true);
+
+                if ($userRole === 'vendor') {
+                    $resolvedStoreId = resolveVendorStoreId($pdo, $data, $data['id']);
+                    if ($resolvedStoreId !== null && $resolvedStoreId !== '') {
+                        $data['store_id'] = $resolvedStoreId;
+                        $stmtSt = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :sid LIMIT 1");
+                        $stmtSt->execute([':sid' => $resolvedStoreId]);
+                        $sRow = $stmtSt->fetch();
+                        if ($sRow) {
+                            $sData = json_decode($sRow['data_json'], true);
+                            if (is_array($sData) && !empty($sData['name'])) {
+                                $data['store_name'] = (string)$sData['name'];
+                            }
+                        }
+                    }
+                }
+
+                unset($data['password_hash']);
+                $matchedUser = $data;
+                break;
+            }
+        }
+
+        if ($matchedUser === null) {
+            sendJsonError(401, 'Invalid username/phone or password', 'INVALID_CREDENTIALS');
+        }
+
+        $ttl = getDefaultJwtTtlForRole((string)$matchedUser['role']);
+        $token = generateJwtToken($matchedUser, $ttl);
+
+        echo json_encode([
+            'ok' => true,
+            'message' => 'Login successful',
+            'token' => $token,
+            'expires_in' => $ttl,
+            'user' => $matchedUser,
         ]);
         exit;
     }
@@ -1396,52 +1801,78 @@ try {
             }
         }
 
-        $user['id'] = $id;
-        $user['phone'] = $phone;
-        $user['full_name'] = $fullName;
-        $user['role'] = $role;
-        $user['status'] = $status;
-        $user['is_active'] = $isActive;
-        if (empty($user['created_at'])) {
-            $user['created_at'] = gmdate('c');
+        $existingData = [];
+        if ($existing && !empty($existing['data_json'])) {
+            $decodedExisting = json_decode($existing['data_json'], true);
+            if (is_array($decodedExisting)) {
+                $existingData = $decodedExisting;
+            }
         }
-        $user['updated_at'] = gmdate('c');
+
+        // Preserve sensitive & core identity fields from existing record on merge
         unset($user['password_hash']);
+        $mergedUser = array_merge($existingData, $user);
+        if (isset($existingData['password_hash']) && $existingData['password_hash'] !== '') {
+            $mergedUser['password_hash'] = $existingData['password_hash'];
+        }
+        if (empty($mergedUser['email']) && !empty($existingData['email'])) {
+            $mergedUser['email'] = $existingData['email'];
+        }
+        if (empty($mergedUser['username']) && !empty($existingData['username'])) {
+            $mergedUser['username'] = $existingData['username'];
+        }
+        if (empty($mergedUser['store_id']) && !empty($existingData['store_id'])) {
+            $mergedUser['store_id'] = $existingData['store_id'];
+        }
+
+        $mergedUser['id'] = $id;
+        $mergedUser['phone'] = $phone;
+        $mergedUser['full_name'] = $fullName;
+        $mergedUser['role'] = $role;
+        $mergedUser['status'] = $status;
+        $mergedUser['is_active'] = $isActive;
+        if (empty($mergedUser['created_at'])) {
+            $mergedUser['created_at'] = gmdate('c');
+        }
+        $mergedUser['updated_at'] = gmdate('c');
 
         $storeIdForVendor = null;
         if ($role === 'vendor') {
-            $storeName = trim((string)($user['store_name'] ?? $user['business_name'] ?? $fullName));
+            $storeName = trim((string)($mergedUser['store_name'] ?? $mergedUser['business_name'] ?? $fullName));
             $cleanDigits = preg_replace('/[^0-9]/', '', $phone);
-            $storeIdForVendor = trim((string)($user['store_id'] ?? ('store-' . substr($cleanDigits, -5))));
+            $storeIdForVendor = trim((string)($mergedUser['store_id'] ?? ('store-' . substr($cleanDigits, -5))));
 
             // Guard against colliding with an unrelated store belonging to a different owner phone
             $stmtChkStore = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :id LIMIT 1");
             $stmtChkStore->execute([':id' => $storeIdForVendor]);
             $existingStoreRow = $stmtChkStore->fetch();
+            $existingStoreData = $existingStoreRow ? json_decode($existingStoreRow['data_json'], true) : null;
             if ($existingStoreRow && !$isAdmin) {
-                $existingStoreData = json_decode($existingStoreRow['data_json'], true);
                 $existingStorePhone = is_array($existingStoreData) ? normalizePhone($existingStoreData['phone'] ?? '') : '';
                 if ($existingStorePhone !== '' && $existingStorePhone !== $phone) {
                     sendJsonError(403, 'Store identifier conflict with another merchant', 'FORBIDDEN');
                 }
             }
 
-            $user['store_id'] = $storeIdForVendor;
-            $storeData = [
+            $mergedUser['store_id'] = $storeIdForVendor;
+            $baseStoreData = is_array($existingStoreData) ? $existingStoreData : [];
+            $storeData = array_merge($baseStoreData, [
                 'id' => $storeIdForVendor,
+                'owner_user_id' => $id,
                 'name' => $storeName,
                 'owner_name' => $fullName,
                 'phone' => $phone,
-                'category_name' => (string)($user['category'] ?? 'Restaurants & BBQ'),
-                'address' => (string)($user['address'] ?? 'Main GT Road, Batkhela'),
-                'logo_url' => (string)($user['logo_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80'),
-                'banner_url' => (string)($user['banner_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800&q=80'),
-                'rating' => 4.9,
+                'category_name' => (string)($mergedUser['category'] ?? $baseStoreData['category_name'] ?? 'Restaurants & BBQ'),
+                'address' => (string)($mergedUser['address'] ?? $baseStoreData['address'] ?? 'Main GT Road, Batkhela'),
+                'logo_url' => (string)($mergedUser['logo_url'] ?? $baseStoreData['logo_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80'),
+                'banner_url' => (string)($mergedUser['banner_url'] ?? $baseStoreData['banner_url'] ?? 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800&q=80'),
+                'rating' => $baseStoreData['rating'] ?? 4.9,
                 'is_active' => ($status === 'approved' || $status === 'active'),
-                'delivery_time' => (string)($user['prep_time'] ?? '20-30 min'),
-                'sort_order' => 50,
+                'is_open' => $baseStoreData['is_open'] ?? true,
+                'delivery_time' => (string)($mergedUser['prep_time'] ?? $baseStoreData['delivery_time'] ?? '20-30 min'),
+                'sort_order' => $baseStoreData['sort_order'] ?? 50,
                 'status' => $status,
-            ];
+            ]);
             $stmtStore = $pdo->prepare("
                 INSERT INTO btk_stores (id, sort_order, data_json)
                 VALUES (:id, 50, :data_json)
@@ -1453,11 +1884,16 @@ try {
             ]);
         }
 
+        $usernameCol = isset($mergedUser['username']) && trim((string)$mergedUser['username']) !== ''
+            ? strtolower(trim((string)$mergedUser['username']))
+            : null;
+
         $stmtSave = $pdo->prepare("
-            INSERT INTO btk_users (id, phone, full_name, role, status, data_json)
-            VALUES (:id, :phone, :full_name, :role, :status, :data_json)
+            INSERT INTO btk_users (id, phone, username, full_name, role, status, data_json)
+            VALUES (:id, :phone, :username, :full_name, :role, :status, :data_json)
             ON DUPLICATE KEY UPDATE
                 phone = VALUES(phone),
+                username = COALESCE(VALUES(username), username),
                 full_name = VALUES(full_name),
                 role = VALUES(role),
                 status = VALUES(status),
@@ -1466,16 +1902,21 @@ try {
         $stmtSave->execute([
             ':id' => $id,
             ':phone' => $phone,
+            ':username' => $usernameCol,
             ':full_name' => $fullName,
             ':role' => $role,
             ':status' => $status,
-            ':data_json' => json_encode($user, JSON_UNESCAPED_UNICODE),
+            ':data_json' => json_encode($mergedUser, JSON_UNESCAPED_UNICODE),
         ]);
 
-        $responsePayload = ['ok' => true, 'user' => $user];
+        $publicUser = $mergedUser;
+        unset($publicUser['password_hash']);
+
+        $responsePayload = ['ok' => true, 'user' => $publicUser];
         if ($hasValidClaims) {
-            $responsePayload['token'] = generateJwtToken($user, 86400);
-            $responsePayload['expires_in'] = 86400;
+            $ttl = getDefaultJwtTtlForRole($role);
+            $responsePayload['token'] = generateJwtToken($publicUser, $ttl);
+            $responsePayload['expires_in'] = $ttl;
         }
         echo json_encode($responsePayload);
         exit;
@@ -1620,82 +2061,198 @@ try {
     }
 
     // ----------------------------------------------------
-    // ACTION: ADMIN UPDATE USER STATUS (Protected: Approve / Reject)
+    // ACTION: ADMIN UPDATE USER STATUS (Protected: Atomic Approve / Reject / Suspend Sync)
     // ----------------------------------------------------
     if ($action === 'admin_update_user_status') {
         $adminClaims = requireAdminAuth($pdo);
 
-        $id = (string)($body['id'] ?? '');
-        $status = (string)($body['status'] ?? '');
-        if ($id === '' || $status === '') {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'error' => 'Missing id or status']);
-            exit;
+        $id = trim((string)($body['id'] ?? ''));
+        $reqUserId = trim((string)($body['user_id'] ?? ''));
+        $reqStoreId = trim((string)($body['store_id'] ?? ''));
+        $rawStatus = strtolower(trim((string)($body['status'] ?? '')));
+
+        if (($id === '' && $reqUserId === '' && $reqStoreId === '') || $rawStatus === '') {
+            sendJsonError(400, 'Missing identifier or status', 'MISSING_FIELDS');
         }
 
-        $stmtGet = $pdo->prepare("SELECT data_json FROM btk_users WHERE id = :id");
-        $stmtGet->execute([':id' => $id]);
-        $row = $stmtGet->fetch();
-        $storeUpdated = false;
-        if ($row) {
-            $user = json_decode($row['data_json'], true);
-            if (is_array($user)) {
-                $user['status'] = $status;
-                $user['is_active'] = ($status === 'approved' || $status === 'active');
-                $user['updated_at'] = gmdate('c');
-                $stmtUpd = $pdo->prepare("UPDATE btk_users SET status = :status, data_json = :data_json WHERE id = :id");
-                $stmtUpd->execute([
-                    ':status' => $status,
-                    ':data_json' => json_encode($user, JSON_UNESCAPED_UNICODE),
-                    ':id' => $id,
-                ]);
+        $allowedStatuses = ['pending', 'approved', 'active', 'suspended', 'rejected'];
+        if (!in_array($rawStatus, $allowedStatuses, true)) {
+            sendJsonError(400, 'Invalid status value', 'INVALID_STATUS');
+        }
 
-                // If vendor, update associated store in btk_stores
-                if (($user['role'] ?? '') === 'vendor') {
-                    $storeRows = $pdo->query("SELECT id, data_json FROM btk_stores")->fetchAll();
-                    foreach ($storeRows as $sr) {
-                        $sData = json_decode($sr['data_json'], true);
-                        if (is_array($sData)) {
-                            $matches = (($sData['id'] ?? '') === ($user['store_id'] ?? '')) ||
-                                       (($sData['name'] ?? '') === ($user['store_name'] ?? '')) ||
-                                       (($sData['phone'] ?? '') === ($user['phone'] ?? ''));
-                            if ($matches) {
-                                $sData['is_active'] = ($status === 'approved' || $status === 'active');
-                                $sData['status'] = $status;
-                                if ($sData['is_active'] && !isset($sData['is_open'])) {
-                                    $sData['is_open'] = true;
-                                }
-                                $stmtSUpd = $pdo->prepare("UPDATE btk_stores SET data_json = :data_json WHERE id = :id");
-                                $stmtSUpd->execute([
-                                    ':data_json' => json_encode($sData, JSON_UNESCAPED_UNICODE),
-                                    ':id' => $sr['id'],
-                                ]);
-                                $storeUpdated = true;
-                            }
+        $isActive = in_array($rawStatus, ['approved', 'active'], true);
+        $canonicalStatus = $rawStatus === 'active' ? 'approved' : $rawStatus;
+
+        $pdo->beginTransaction();
+        try {
+            $resolvedUserRow = null;
+            $resolvedUserData = null;
+            $resolvedStoreId = $reqStoreId;
+
+            // 1. Try direct lookup in btk_users by user_id or id
+            $candidateUserIds = array_values(array_unique(array_filter([$reqUserId, $id])));
+            foreach ($candidateUserIds as $candUid) {
+                $stmtU = $pdo->prepare("SELECT id, phone, full_name, role, status, data_json FROM btk_users WHERE id = :id LIMIT 1 FOR UPDATE");
+                $stmtU->execute([':id' => $candUid]);
+                $uRow = $stmtU->fetch();
+                if ($uRow) {
+                    $resolvedUserRow = $uRow;
+                    $resolvedUserData = json_decode($uRow['data_json'], true);
+                    if (!is_array($resolvedUserData)) {
+                        $resolvedUserData = [];
+                    }
+                    break;
+                }
+            }
+
+            // 2. If not found directly in btk_users, resolve via store_id / id in btk_stores and link back to btk_users
+            $candidateStoreIds = array_values(array_unique(array_filter([$reqStoreId, $id])));
+            $hintStoreData = null;
+            if (!$resolvedUserRow && !empty($candidateStoreIds)) {
+                foreach ($candidateStoreIds as $candSid) {
+                    $stmtS = $pdo->prepare("SELECT id, data_json FROM btk_stores WHERE id = :sid LIMIT 1 FOR UPDATE");
+                    $stmtS->execute([':sid' => $candSid]);
+                    $sRow = $stmtS->fetch();
+                    if ($sRow) {
+                        $resolvedStoreId = (string)$sRow['id'];
+                        $decodedS = json_decode($sRow['data_json'], true);
+                        if (is_array($decodedS)) {
+                            $hintStoreData = $decodedS;
                         }
+                        break;
+                    }
+                }
+
+                // Scan partner users to match store_id, owner_user_id, or normalized phone
+                $allPartnerUsers = $pdo->query("SELECT id, phone, full_name, role, status, data_json FROM btk_users WHERE role IN ('vendor', 'rider') FOR UPDATE")->fetchAll();
+                $hintOwnerUid = is_array($hintStoreData) ? trim((string)($hintStoreData['owner_user_id'] ?? $hintStoreData['user_id'] ?? '')) : '';
+                $hintStorePhone = is_array($hintStoreData) ? normalizePhone($hintStoreData['phone'] ?? '') : '';
+                $hintStoreName = is_array($hintStoreData) ? strtolower(trim((string)($hintStoreData['name'] ?? ''))) : '';
+
+                foreach ($allPartnerUsers as $pu) {
+                    $puData = json_decode($pu['data_json'], true);
+                    if (!is_array($puData)) {
+                        continue;
+                    }
+                    $puStoreId = trim((string)($puData['store_id'] ?? ''));
+                    $puPhone = normalizePhone($pu['phone'] ?? $puData['phone'] ?? '');
+                    $puStoreName = strtolower(trim((string)($puData['store_name'] ?? $puData['business_name'] ?? '')));
+
+                    $matched = ($hintOwnerUid !== '' && (string)$pu['id'] === $hintOwnerUid)
+                        || ($resolvedStoreId !== '' && $puStoreId === $resolvedStoreId)
+                        || ($id !== '' && $puStoreId === $id)
+                        || ($hintStorePhone !== '' && $puPhone !== '' && $puPhone === $hintStorePhone)
+                        || ($hintStoreName !== '' && $puStoreName !== '' && $puStoreName === $hintStoreName);
+
+                    if ($matched) {
+                        $resolvedUserRow = $pu;
+                        $resolvedUserData = $puData;
+                        break;
                     }
                 }
             }
-        }
-        // Fallback: if Super Admin toggled a store ID directly in governance UI
-        if (!$storeUpdated) {
-            $stmtStoreGet = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :id LIMIT 1");
-            $stmtStoreGet->execute([':id' => $id]);
-            $sRow = $stmtStoreGet->fetch();
-            if ($sRow) {
-                $sData = json_decode($sRow['data_json'], true);
-                if (is_array($sData)) {
-                    $sData['is_active'] = ($status === 'approved' || $status === 'active');
-                    $sData['status'] = $status;
-                    $stmtSUpd = $pdo->prepare("UPDATE btk_stores SET data_json = :data_json WHERE id = :id");
-                    $stmtSUpd->execute([
-                        ':data_json' => json_encode($sData, JSON_UNESCAPED_UNICODE),
-                        ':id' => $id,
-                    ]);
+
+            $resolvedUserId = $resolvedUserRow ? (string)$resolvedUserRow['id'] : '';
+            if ($resolvedUserData !== null && $resolvedStoreId === '' && !empty($resolvedUserData['store_id'])) {
+                $resolvedStoreId = trim((string)$resolvedUserData['store_id']);
+            }
+
+            // 3. Update btk_users row atomically (preserving password_hash, username, email, etc.)
+            if ($resolvedUserRow && is_array($resolvedUserData)) {
+                $resolvedUserData['status'] = $canonicalStatus;
+                $resolvedUserData['is_active'] = $isActive;
+                $resolvedUserData['updated_at'] = gmdate('c');
+                if ($resolvedStoreId !== '' && empty($resolvedUserData['store_id']) && strtolower((string)$resolvedUserRow['role']) === 'vendor') {
+                    $resolvedUserData['store_id'] = $resolvedStoreId;
+                }
+                $stmtUpdUser = $pdo->prepare("UPDATE btk_users SET status = :status, data_json = :data_json WHERE id = :id");
+                $stmtUpdUser->execute([
+                    ':status' => $canonicalStatus,
+                    ':data_json' => json_encode($resolvedUserData, JSON_UNESCAPED_UNICODE),
+                    ':id' => $resolvedUserId,
+                ]);
+            }
+
+            // 4. Update linked btk_stores row(s) atomically
+            $targetRole = $resolvedUserRow ? strtolower((string)$resolvedUserRow['role']) : '';
+            if ($targetRole === 'vendor' || $resolvedStoreId !== '' || !empty($candidateStoreIds)) {
+                $storeRows = $pdo->query("SELECT id, data_json FROM btk_stores FOR UPDATE")->fetchAll();
+                $userPhoneNorm = $resolvedUserRow ? normalizePhone($resolvedUserRow['phone'] ?? ($resolvedUserData['phone'] ?? '')) : '';
+                $userStoreNameNorm = is_array($resolvedUserData)
+                    ? strtolower(trim((string)($resolvedUserData['store_name'] ?? $resolvedUserData['business_name'] ?? '')))
+                    : '';
+
+                foreach ($storeRows as $sr) {
+                    $sData = json_decode($sr['data_json'], true);
+                    if (!is_array($sData)) {
+                        continue;
+                    }
+                    $srId = (string)$sr['id'];
+                    $sOwnerUid = trim((string)($sData['owner_user_id'] ?? $sData['user_id'] ?? ''));
+                    $sPhoneNorm = normalizePhone($sData['phone'] ?? '');
+                    $sNameNorm = strtolower(trim((string)($sData['name'] ?? '')));
+
+                    $storeMatches = ($resolvedStoreId !== '' && $srId === $resolvedStoreId)
+                        || ($id !== '' && $srId === $id)
+                        || ($resolvedUserId !== '' && $sOwnerUid === $resolvedUserId)
+                        || ($targetRole === 'vendor' && $userPhoneNorm !== '' && $sPhoneNorm !== '' && $sPhoneNorm === $userPhoneNorm)
+                        || ($targetRole === 'vendor' && $userStoreNameNorm !== '' && $sNameNorm !== '' && $sNameNorm === $userStoreNameNorm);
+
+                    if ($storeMatches) {
+                        $resolvedStoreId = $srId;
+                        $sData['id'] = $srId;
+                        $sData['status'] = $canonicalStatus;
+                        $sData['is_active'] = $isActive;
+                        if (!isset($sData['is_open'])) {
+                            $sData['is_open'] = true;
+                        }
+                        // Backfill store metadata if previously wiped by partial save_store
+                        if ($resolvedUserId !== '' && empty($sData['owner_user_id'])) {
+                            $sData['owner_user_id'] = $resolvedUserId;
+                        }
+                        if (is_array($resolvedUserData)) {
+                            if (empty($sData['phone']) && $userPhoneNorm !== '') {
+                                $sData['phone'] = $userPhoneNorm;
+                            }
+                            if (empty($sData['owner_name']) && !empty($resolvedUserData['full_name'])) {
+                                $sData['owner_name'] = (string)$resolvedUserData['full_name'];
+                            }
+                            if (empty($sData['category_name']) && !empty($resolvedUserData['category'])) {
+                                $sData['category_name'] = (string)$resolvedUserData['category'];
+                            }
+                            if (empty($sData['address']) && !empty($resolvedUserData['address'])) {
+                                $sData['address'] = (string)$resolvedUserData['address'];
+                            }
+                            if (empty($sData['logo_url']) && !empty($resolvedUserData['logo_url'])) {
+                                $sData['logo_url'] = (string)$resolvedUserData['logo_url'];
+                            }
+                        }
+
+                        $stmtSUpd = $pdo->prepare("UPDATE btk_stores SET data_json = :data_json WHERE id = :id");
+                        $stmtSUpd->execute([
+                            ':data_json' => json_encode($sData, JSON_UNESCAPED_UNICODE),
+                            ':id' => $srId,
+                        ]);
+                    }
                 }
             }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
-        echo json_encode(['ok' => true, 'id' => $id, 'status' => $status]);
+
+        echo json_encode([
+            'ok' => true,
+            'id' => $resolvedUserId !== '' ? $resolvedUserId : $id,
+            'user_id' => $resolvedUserId !== '' ? $resolvedUserId : null,
+            'store_id' => $resolvedStoreId !== '' ? $resolvedStoreId : null,
+            'status' => $canonicalStatus,
+            'is_active' => $isActive,
+        ]);
         exit;
     }
 
@@ -2099,17 +2656,21 @@ try {
         $existingStoreRow = $stmtCheckStore->fetch();
         $existingStore = $existingStoreRow ? json_decode($existingStoreRow['data_json'], true) : null;
 
+        // Always merge with existing store JSON so partial updates (e.g. commission rate) never wipe metadata
+        $mergedStore = is_array($existingStore) ? array_merge($existingStore, $store) : $store;
+        $mergedStore['id'] = $id;
+
         if (!$isAdmin && is_array($existingStore)) {
             // Preserve admin-governed approval flags when vendor edits store profile/open state
             if (isset($existingStore['status'])) {
-                $store['status'] = $existingStore['status'];
+                $mergedStore['status'] = $existingStore['status'];
             }
             if (isset($existingStore['is_active'])) {
-                $store['is_active'] = $existingStore['is_active'];
+                $mergedStore['is_active'] = $existingStore['is_active'];
             }
         }
 
-        $sortOrder = (int)($store['sort_order'] ?? (is_array($existingStore) ? ($existingStore['sort_order'] ?? 99) : 99));
+        $sortOrder = (int)($mergedStore['sort_order'] ?? (is_array($existingStore) ? ($existingStore['sort_order'] ?? 99) : 99));
         $stmt = $pdo->prepare("
             INSERT INTO btk_stores (id, sort_order, data_json)
             VALUES (:id, :sort_order, :data_json)
@@ -2118,9 +2679,9 @@ try {
         $stmt->execute([
             ':id' => $id,
             ':sort_order' => $sortOrder,
-            ':data_json' => json_encode($store, JSON_UNESCAPED_UNICODE),
+            ':data_json' => json_encode($mergedStore, JSON_UNESCAPED_UNICODE),
         ]);
-        echo json_encode(['ok' => true, 'id' => $id, 'store' => $store]);
+        echo json_encode(['ok' => true, 'id' => $id, 'store' => $mergedStore]);
         exit;
     }
 
@@ -2142,7 +2703,7 @@ try {
             sendJsonError(400, 'Missing product id', 'MISSING_FIELDS');
         }
 
-        $requestedVendorId = trim((string)($product['vendor_id'] ?? ''));
+        $requestedVendorId = trim((string)($product['vendor_id'] ?? $product['store_id'] ?? ''));
         if (!$isAdmin) {
             if ($callerStoreId === '') {
                 sendJsonError(403, 'Access denied: No store assigned to vendor account', 'FORBIDDEN');
@@ -2152,9 +2713,11 @@ try {
             }
             $vendorId = $callerStoreId;
             $product['vendor_id'] = $callerStoreId;
+            $product['store_id'] = $callerStoreId;
         } else {
             $vendorId = $requestedVendorId !== '' ? $requestedVendorId : 'store-1';
             $product['vendor_id'] = $vendorId;
+            $product['store_id'] = $vendorId;
         }
 
         $stmtCheckProd = $pdo->prepare("SELECT vendor_id FROM btk_products WHERE id = :id LIMIT 1");

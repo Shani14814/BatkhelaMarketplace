@@ -58,14 +58,10 @@ class _CustomerProfileSetupScreenState extends State<CustomerProfileSetupScreen>
     final fullName = _nameController.text.trim();
     final fullAddress = '${_addressDetailController.text.trim()}, $_selectedArea';
 
-    final updatedProfile = UserProfile(
-      id: widget.profile.id,
-      phone: widget.profile.phone,
+    final updatedProfile = widget.profile.copyWith(
       fullName: fullName.isNotEmpty ? fullName : 'Customer',
-      avatarUrl: widget.profile.avatarUrl,
       role: UserRole.customer,
       isActive: true,
-      createdAt: widget.profile.createdAt,
       updatedAt: DateTime.now(),
     );
 
@@ -76,6 +72,8 @@ class _CustomerProfileSetupScreenState extends State<CustomerProfileSetupScreen>
         'id': widget.profile.id,
         'phone': widget.profile.phone,
         'full_name': fullName.isNotEmpty ? fullName : 'Batkhela Customer',
+        if (widget.profile.email != null && widget.profile.email!.isNotEmpty)
+          'email': widget.profile.email,
         'role': 'customer',
         'status': 'active',
         'address': fullAddress,
@@ -105,11 +103,15 @@ class _CustomerProfileSetupScreenState extends State<CustomerProfileSetupScreen>
     if (!mounted) return;
     setState(() => _isSaving = false);
 
-    Navigator.pushAndRemoveUntil<void>(
-      context,
-      MaterialPageRoute<void>(builder: (context) => const CustomerHomeScreen()),
-      (route) => false,
-    );
+    // Keep AuthGate mounted as Route 0 whenever pushed over it
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else {
+      Navigator.pushReplacement<void, void>(
+        context,
+        MaterialPageRoute<void>(builder: (context) => const CustomerHomeScreen()),
+      );
+    }
   }
 
   @override
@@ -118,6 +120,7 @@ class _CustomerProfileSetupScreenState extends State<CustomerProfileSetupScreen>
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Complete Your Profile'),
+        automaticallyImplyLeading: false,
         backgroundColor: Colors.white,
         elevation: 0,
       ),

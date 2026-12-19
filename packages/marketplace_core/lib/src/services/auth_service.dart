@@ -107,6 +107,7 @@ class AuthService {
     String phone, {
     String channel = 'whatsapp',
     String? email,
+    String? fullName,
   }) async {
     isLoadingNotifier.value = true;
     errorNotifier.value = null;
@@ -115,6 +116,7 @@ class AuthService {
         phone,
         channel: channel,
         email: email,
+        fullName: fullName,
       );
       if (res != null && res['ok'] == true) {
         lastOtpDataNotifier.value = res;
@@ -138,9 +140,10 @@ class AuthService {
             'whatsapp_verify_url':
                 'https://wa.me/923451234567?text=${Uri.encodeComponent('Verify Batkhela account for $phone')}',
           if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+          if (fullName != null && fullName.trim().isNotEmpty) 'full_name': fullName.trim(),
         };
       }
-      await _repository.sendPhoneOtp(phone, channel: channel, email: email);
+      await _repository.sendPhoneOtp(phone, channel: channel, email: email, fullName: fullName);
       isLoadingNotifier.value = false;
       return true;
     } catch (e) {
@@ -154,6 +157,7 @@ class AuthService {
   Future<UserProfile?> verifyPhoneOtp({
     required String phone,
     required String token,
+    String? fullName,
   }) async {
     isLoadingNotifier.value = true;
     errorNotifier.value = null;
@@ -161,6 +165,7 @@ class AuthService {
       final profile = await _repository.verifyPhoneOtp(
         phone: phone,
         token: token,
+        fullName: fullName,
       );
       isLoadingNotifier.value = false;
       if (profile != null) {
@@ -170,6 +175,90 @@ class AuthService {
           profile: profile,
         );
       }
+      return profile;
+    } catch (e) {
+      isLoadingNotifier.value = false;
+      errorNotifier.value = _sanitizeErrorMessage(e);
+      return null;
+    }
+  }
+
+  /// Register a Vendor or Rider partner with username & password and persist 90-day JWT
+  Future<UserProfile?> partnerRegister(Map<String, dynamic> payload) async {
+    isLoadingNotifier.value = true;
+    errorNotifier.value = null;
+    try {
+      final res = await HostingerApiClient.instance.partnerRegister(payload);
+      isLoadingNotifier.value = false;
+      if (res == null) {
+        errorNotifier.value = HostingerApiClient.instance.lastError ??
+            'Unable to connect to server. Please check your internet connection.';
+        return null;
+      }
+      if (res['ok'] != true || res['user'] is! Map) {
+        errorNotifier.value = res['error']?.toString() ?? 'Registration failed. Please check your details.';
+        return null;
+      }
+      final userMap = Map<String, dynamic>.from(res['user'] as Map);
+      final profile = UserProfile.fromJson(userMap);
+      final jwtToken = res['token']?.toString() ?? HostingerApiClient.instance.authToken;
+      if (jwtToken != null && jwtToken.isNotEmpty) {
+        HostingerApiClient.instance.setAuthToken(jwtToken);
+      }
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
+      await HostingerApiClient.instance.persistSession(
+        token: jwtToken,
+        profile: profile,
+      );
+      return profile;
+    } catch (e) {
+      isLoadingNotifier.value = false;
+      errorNotifier.value = _sanitizeErrorMessage(e);
+      return null;
+    }
+  }
+
+  /// Sign in a Vendor or Rider partner with username/phone/email + password and persist 90-day JWT
+  Future<UserProfile?> partnerLogin({
+    required String identifier,
+    required String password,
+    String? role,
+  }) async {
+    isLoadingNotifier.value = true;
+    errorNotifier.value = null;
+    try {
+      final res = await HostingerApiClient.instance.partnerLogin(
+        identifier: identifier,
+        password: password,
+        role: role,
+      );
+      isLoadingNotifier.value = false;
+      if (res == null) {
+        errorNotifier.value = HostingerApiClient.instance.lastError ??
+            'Unable to connect to server. Please check your internet connection.';
+        return null;
+      }
+      if (res['ok'] != true || res['user'] is! Map) {
+        errorNotifier.value = res['error']?.toString() ?? 'Invalid username/phone or password';
+        return null;
+      }
+      final userMap = Map<String, dynamic>.from(res['user'] as Map);
+      final profile = UserProfile.fromJson(userMap);
+      final jwtToken = res['token']?.toString() ?? HostingerApiClient.instance.authToken;
+      if (jwtToken != null && jwtToken.isNotEmpty) {
+        HostingerApiClient.instance.setAuthToken(jwtToken);
+      }
+      if (_repository is DemoAuthRepository) {
+        (_repository as DemoAuthRepository).restoreLocalProfile(profile);
+      }
+      currentProfileNotifier.value = profile;
+      await HostingerApiClient.instance.persistSession(
+        token: jwtToken,
+        profile: profile,
+      );
       return profile;
     } catch (e) {
       isLoadingNotifier.value = false;
@@ -222,7 +311,10 @@ class AuthService {
   /// Fetch authoritative profile, role, store_id, and approval status from backend
   Future<UserProfile?> refreshProfileFromServer() async {
     final res = await HostingerApiClient.instance.fetchMyProfile();
-    if (res == null) return currentProfileNotifier.value;
+    if (res == null) {
+      // Keep cached session intact on temporary network offline / timeout errors
+      return currentProfileNotifier.value;
+    }
     if (res['unauthorized'] == true) {
       await signOut();
       return null;
@@ -230,12 +322,16 @@ class AuthService {
     if (res['ok'] == true && res['user'] is Map) {
       final userMap = Map<String, dynamic>.from(res['user'] as Map);
       final updated = UserProfile.fromJson(userMap);
+      final refreshedToken = res['token']?.toString() ?? HostingerApiClient.instance.authToken;
+      if (refreshedToken != null && refreshedToken.isNotEmpty) {
+        HostingerApiClient.instance.setAuthToken(refreshedToken);
+      }
       currentProfileNotifier.value = updated;
       if (_repository is DemoAuthRepository) {
         (_repository as DemoAuthRepository).restoreLocalProfile(updated);
       }
       await HostingerApiClient.instance.persistSession(
-        token: HostingerApiClient.instance.authToken,
+        token: refreshedToken,
         profile: updated,
       );
       return updated;

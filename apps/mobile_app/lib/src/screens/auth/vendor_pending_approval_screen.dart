@@ -4,7 +4,6 @@ import '../../data/vendor_demo_data.dart';
 import '../../services/live_sync_controller.dart';
 import '../vendor/vendor_dashboard_screen.dart';
 import 'vendor_registration_screen.dart';
-import 'phone_login_screen.dart';
 
 /// Vendor Application Verification & Pending Approval Screen
 class VendorPendingApprovalScreen extends StatefulWidget {
@@ -39,11 +38,9 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
         !profile.id.startsWith('demo-role-') &&
         profile.role == UserRole.vendor &&
         (profile.isActive || profile.status == 'approved')) {
-      Navigator.pushAndRemoveUntil<void>(
-        context,
-        MaterialPageRoute<void>(builder: (context) => const VendorDashboardScreen()),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     }
   }
 
@@ -53,11 +50,14 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
     if (refreshed != null &&
         !refreshed.id.startsWith('demo-role-') &&
         refreshed.role == UserRole.vendor) {
+      final isApproved = refreshed.isActive ||
+          refreshed.status?.toLowerCase() == 'approved' ||
+          refreshed.status?.toLowerCase() == 'active';
       VendorDemoController.instance.lockToAuthenticatedStore(
         storeId: refreshed.storeId,
-        isVerified: refreshed.isActive,
+        isVerified: isApproved,
         applicationStatus:
-            refreshed.status ?? (refreshed.isActive ? 'approved' : 'pending'),
+            refreshed.status ?? (isApproved ? 'approved' : 'pending'),
       );
     }
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -65,13 +65,14 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
     if (!mounted) return;
     setState(() => _isChecking = false);
 
-    final isVerified = VendorDemoController.instance.isCurrentVendorVerified;
+    final current = AuthService.instance.currentProfile;
+    final isVerified = (current != null && !current.id.startsWith('demo-role-'))
+        ? (current.isActive || current.status?.toLowerCase() == 'approved')
+        : VendorDemoController.instance.isCurrentVendorVerified;
     if (isVerified) {
-      Navigator.pushAndRemoveUntil<void>(
-        context,
-        MaterialPageRoute<void>(builder: (context) => const VendorDashboardScreen()),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -85,11 +86,7 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
   Future<void> _handleSignOut() async {
     await AuthService.instance.signOut();
     if (!mounted) return;
-    Navigator.pushAndRemoveUntil<void>(
-      context,
-      MaterialPageRoute<void>(builder: (context) => const PhoneLoginScreen()),
-      (route) => false,
-    );
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -371,11 +368,14 @@ class _VendorPendingApprovalScreenState extends State<VendorPendingApprovalScree
                       height: 50,
                       child: ElevatedButton(
                         onPressed: () {
-                          Navigator.pushAndRemoveUntil<void>(
-                            context,
-                            MaterialPageRoute<void>(builder: (context) => const VendorDashboardScreen()),
-                            (route) => false,
-                          );
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).popUntil((route) => route.isFirst);
+                          } else {
+                            Navigator.pushReplacement<void, void>(
+                              context,
+                              MaterialPageRoute<void>(builder: (context) => const VendorDashboardScreen()),
+                            );
+                          }
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,

@@ -43,6 +43,7 @@ class SupabaseAuthRepository implements AuthRepository {
     String phone, {
     String channel = 'whatsapp',
     String? email,
+    String? fullName,
   }) async {
     await _client.auth.signInWithOtp(
       phone: phone,
@@ -53,6 +54,7 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<UserProfile?> verifyPhoneOtp({
     required String phone,
     required String token,
+    String? fullName,
   }) async {
     final response = await _client.auth.verifyOTP(
       phone: phone,

@@ -121,7 +121,7 @@ class LiveSyncController extends ChangeNotifier {
         }
       }
 
-      // 1. Parse Products by vendorId
+      // 1. Parse Products by vendorId / store_id
       final rawProducts = state['products'];
       final productsByVendor = <String, List<Product>>{};
       if (rawProducts is List) {
@@ -129,6 +129,11 @@ class LiveSyncController extends ChangeNotifier {
           final map = item is Map<String, dynamic>
               ? Map<String, dynamic>.from(item)
               : Map<String, dynamic>.from(item as Map);
+          if ((map['vendor_id'] == null || map['vendor_id'].toString().trim().isEmpty) &&
+              map['store_id'] != null &&
+              map['store_id'].toString().trim().isNotEmpty) {
+            map['vendor_id'] = map['store_id'].toString().trim();
+          }
           final prodId = map['id']?.toString() ?? '';
           if ((map['category'] == null || map['category'].toString().isEmpty) &&
               (map['category_id'] == null || map['category_id'].toString().isEmpty) &&
@@ -140,7 +145,7 @@ class LiveSyncController extends ChangeNotifier {
         }
       }
 
-      // 2. Parse Stores and attach their live products
+      // 2. Parse Stores and attach their live products authoritatively from MySQL
       final rawStores = state['stores'];
       if (rawStores is List && rawStores.isNotEmpty) {
         final updatedStores = <DemoStore>[];
@@ -149,11 +154,9 @@ class LiveSyncController extends ChangeNotifier {
               ? item
               : Map<String, dynamic>.from(item as Map);
           final storeId = map['id']?.toString() ?? '';
-          final existingIdx = CustomerDemoData.stores.indexWhere((s) => s.id == storeId);
-          final fallbackProducts = existingIdx != -1
-              ? CustomerDemoData.stores[existingIdx].products
+          final storeProds = rawProducts is List
+              ? (productsByVendor[storeId] ?? <Product>[])
               : <Product>[];
-          final storeProds = productsByVendor[storeId] ?? fallbackProducts;
           updatedStores.add(DemoStore.fromJson(map, storeProds));
         }
 
@@ -176,18 +179,6 @@ class LiveSyncController extends ChangeNotifier {
             vCtrl.store.logoUrl = activeStore.logoUrl ?? activeStore.imageUrl;
             vCtrl.store.bannerUrl = activeStore.imageUrl;
             vCtrl.store.isOpen = activeStore.isOpen;
-            if (isRealAccount && activeProfile.role == UserRole.vendor) {
-              final rawMap = rawStores.whereType<Map<dynamic, dynamic>>().firstWhere(
-                    (m) => m['id']?.toString() == activeStore.id,
-                    orElse: () => <String, dynamic>{},
-                  );
-              final storeStatus = rawMap['status']?.toString();
-              if (storeStatus != null && storeStatus.isNotEmpty) {
-                vCtrl.store.applicationStatus = storeStatus;
-                vCtrl.store.isVerified =
-                    storeStatus == 'approved' || storeStatus == 'active';
-              }
-            }
             vCtrl.products
               ..clear()
               ..addAll(activeStore.products);

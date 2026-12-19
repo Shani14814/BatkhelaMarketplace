@@ -254,6 +254,20 @@ class RiderProfileView extends StatelessWidget {
             ),
             onTap: () => showAppLanguageSelector(context),
           ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.logout_rounded, color: AppColors.error),
+            title: const Text(
+              'Sign Out',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.error),
+            ),
+            subtitle: const Text('Log out of rider delivery app', style: TextStyle(fontSize: 11)),
+            onTap: () async {
+              await AuthService.instance.signOut();
+              if (!context.mounted) return;
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            },
+          ),
         ],
       ),
     );

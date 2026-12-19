@@ -17,12 +17,14 @@ abstract class AuthRepository {
     String phone, {
     String channel = 'whatsapp',
     String? email,
+    String? fullName,
   });
 
   /// Verify Phone OTP
   Future<UserProfile?> verifyPhoneOtp({
     required String phone,
     required String token,
+    String? fullName,
   });
 
   /// Sign in with Email & Password

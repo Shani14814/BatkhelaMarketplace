@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'package:mobile_app/src/screens/auth/auth_gate.dart';
 import 'package:mobile_app/src/screens/auth/phone_login_screen.dart';
+import 'package:mobile_app/src/screens/auth/partner_auth_screen.dart';
 import 'package:mobile_app/src/screens/auth/otp_verification_screen.dart';
 import 'package:mobile_app/src/screens/auth/customer_profile_setup_screen.dart';
 import 'package:mobile_app/src/screens/customer/customer_home_screen.dart';
@@ -49,22 +50,35 @@ void main() {
       expect(find.text('Send Email Verification Code'), findsOneWidget);
     });
 
-    testWidgets('PhoneLoginScreen validates required email and navigates to OtpVerificationScreen', (tester) async {
+    testWidgets('PhoneLoginScreen validates required email, passes full name, and navigates to OtpVerificationScreen', (tester) async {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
-      await tester.enterText(find.byType(TextField).first, '3451234567');
+      await tester.enterText(find.byKey(const Key('login_phone_field')), '3451234567');
+      await tester.enterText(find.byKey(const Key('login_name_field')), 'Zeeshan Khan');
       await tester.tap(find.text('Send Email Verification Code'));
       await tester.pump();
       expect(find.text('Please enter a valid email address to receive your verification code'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField).last, 'customer@batkhela.pk');
+      await tester.enterText(find.byKey(const Key('login_email_field')), 'customer@batkhela.pk');
       await tester.tap(find.text('Send Email Verification Code'));
       await tester.pumpAndSettle();
 
       expect(find.byType(OtpVerificationScreen), findsOneWidget);
       expect(find.text('Verification Code'), findsOneWidget);
       expect(find.text('Email OTP Sent (customer@batkhela.pk)'), findsOneWidget);
+    });
+
+    testWidgets('PhoneLoginScreen opens PartnerAuthScreen with Sign In and Create Account tabs', (tester) async {
+      await AuthService.instance.signOut();
+      await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
+
+      await tester.tap(find.text('Merchant Login / Join'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PartnerAuthScreen), findsOneWidget);
+      expect(find.text('Sign In'), findsOneWidget);
+      expect(find.text('Create Account'), findsOneWidget);
     });
 
     testWidgets('LocaleController updates PhoneLoginScreen labels to Urdu cleanly', (tester) async {
@@ -162,7 +176,10 @@ void main() {
       await AuthService.instance.signOut();
       await tester.pumpWidget(buildTestApp(const PhoneLoginScreen()));
 
-      await tester.tap(find.text('Switch to Demo Testing Mode (Role Selector)'));
+      final demoBtn = find.text('Switch to Demo Testing Mode (Role Selector)');
+      await tester.ensureVisible(demoBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(demoBtn);
       await tester.pumpAndSettle();
 
       expect(find.byType(RoleSelectorScreen), findsOneWidget);

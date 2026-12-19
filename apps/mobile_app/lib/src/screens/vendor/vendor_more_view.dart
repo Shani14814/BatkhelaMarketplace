@@ -439,6 +439,20 @@ class VendorMoreView extends StatelessWidget {
             ),
             onTap: () => showAppLanguageSelector(context),
           ),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ListTile(
+            leading: const Icon(Icons.logout_rounded, color: AppColors.error),
+            title: const Text(
+              'Sign Out',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.error),
+            ),
+            subtitle: const Text('Log out of merchant portal', style: TextStyle(fontSize: 12)),
+            onTap: () async {
+              await AuthService.instance.signOut();
+              if (!context.mounted) return;
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            },
+          ),
         ],
       ),
     );

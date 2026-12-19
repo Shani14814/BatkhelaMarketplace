@@ -11,12 +11,14 @@ class OtpVerificationScreen extends StatefulWidget {
   final String phoneNumber;
   final String verificationChannel;
   final String? email;
+  final String? fullName;
 
   const OtpVerificationScreen({
     super.key,
     required this.phoneNumber,
     this.verificationChannel = 'email',
     this.email,
+    this.fullName,
   });
 
   @override
@@ -88,6 +90,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     final profile = await AuthService.instance.verifyPhoneOtp(
       phone: widget.phoneNumber,
       token: token,
+      fullName: widget.fullName,
     );
 
     if (!mounted) return;
@@ -95,11 +98,13 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
     if (profile != null) {
       if (profile.role == UserRole.customer) {
-        if (profile.fullName == 'Batkhela Customer' ||
-            profile.fullName == 'Batkhela User' ||
-            profile.fullName == 'Marketplace User' ||
-            profile.fullName == 'User' ||
-            profile.fullName.trim().isEmpty) {
+        final normName = profile.fullName.trim().toLowerCase();
+        final needsProfileSetup = normName.isEmpty ||
+            normName == 'batkhela customer' ||
+            normName == 'batkhela user' ||
+            normName == 'marketplace user' ||
+            normName == 'user';
+        if (needsProfileSetup) {
           Navigator.pushReplacement<void, void>(
             context,
             MaterialPageRoute<void>(
@@ -107,11 +112,15 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             ),
           );
         } else {
-          Navigator.pushAndRemoveUntil<void>(
-            context,
-            MaterialPageRoute<void>(builder: (context) => const CustomerHomeScreen()),
-            (route) => false,
-          );
+          // Keep AuthGate mounted as Route 0 whenever pushed over it
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          } else {
+            Navigator.pushReplacement<void, void>(
+              context,
+              MaterialPageRoute<void>(builder: (context) => const CustomerHomeScreen()),
+            );
+          }
         }
       } else {
         AuthRoleRouter.navigateForRole(context, profile.role);
@@ -153,6 +162,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       widget.phoneNumber,
       channel: widget.verificationChannel,
       email: widget.email,
+      fullName: widget.fullName,
     );
     if (!mounted) return;
     setState(() => _isLoading = false);

@@ -705,31 +705,51 @@ class VendorDemoController extends ChangeNotifier {
     ),
   ];
 
-  void toggleProductAvailability(String productId) {
-    final index = products.indexWhere((p) => p.id == productId);
-    if (index != -1) {
-      final old = products[index];
-      products[index] = Product(
-        id: old.id,
-        vendorId: old.vendorId,
-        categoryId: old.categoryId,
-        category: old.category,
-        name: old.name,
-        description: old.description,
-        price: old.price,
-        discountPrice: old.discountPrice,
-        stockQuantity: old.stockQuantity,
-        isAvailable: !old.isAvailable,
-        imageUrl: old.imageUrl,
-        createdAt: old.createdAt,
-      );
-      HostingerApiClient.instance.saveProduct(products[index]);
-      _syncWithCustomerCatalog();
-      notifyListeners();
+  String _resolveEffectiveStoreId() {
+    final profile = AuthService.instance.currentProfile;
+    if (profile != null &&
+        !profile.id.startsWith('demo-role-') &&
+        profile.role == UserRole.vendor &&
+        profile.storeId != null &&
+        profile.storeId!.isNotEmpty) {
+      activeStoreId = profile.storeId!;
     }
+    return activeStoreId;
   }
 
-  void addProduct({
+  Future<String?> toggleProductAvailability(String productId) async {
+    final index = products.indexWhere((p) => p.id == productId);
+    if (index == -1) return 'Product not found';
+    final old = products[index];
+    final effectiveStoreId = _resolveEffectiveStoreId();
+    final updated = Product(
+      id: old.id,
+      vendorId: effectiveStoreId,
+      categoryId: old.categoryId,
+      category: old.category,
+      name: old.name,
+      description: old.description,
+      price: old.price,
+      discountPrice: old.discountPrice,
+      stockQuantity: old.stockQuantity,
+      isAvailable: !old.isAvailable,
+      imageUrl: old.imageUrl,
+      createdAt: old.createdAt,
+    );
+    final res = await HostingerApiClient.instance.saveProductWithResult(updated);
+    if (!HostingerApiClient.instance.isTestEnvironment &&
+        (res == null || res['ok'] != true)) {
+      return res?['error']?.toString() ??
+          HostingerApiClient.instance.lastError ??
+          'Failed to update product availability';
+    }
+    products[index] = updated;
+    _syncProductsInLocalCustomerCatalog();
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> addProduct({
     required String name,
     required String category,
     required double price,
@@ -737,27 +757,36 @@ class VendorDemoController extends ChangeNotifier {
     required String description,
     String? imageUrl,
     int stockQuantity = 50,
-  }) {
+    bool isAvailable = true,
+  }) async {
+    final effectiveStoreId = _resolveEffectiveStoreId();
     final newProduct = Product(
       id: 'prod-${DateTime.now().millisecondsSinceEpoch}',
-      vendorId: activeStoreId,
+      vendorId: effectiveStoreId,
       name: name,
       category: category,
       price: price,
       discountPrice: discountPrice,
       description: description,
       imageUrl: imageUrl ?? 'https://images.unsplash.com/photo-1544025162-d76694265947?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
+      isAvailable: isAvailable,
       stockQuantity: stockQuantity,
       createdAt: DateTime.now(),
     );
+    final res = await HostingerApiClient.instance.saveProductWithResult(newProduct);
+    if (!HostingerApiClient.instance.isTestEnvironment &&
+        (res == null || res['ok'] != true)) {
+      return res?['error']?.toString() ??
+          HostingerApiClient.instance.lastError ??
+          'Unable to save product. Please verify your store approval and connection.';
+    }
     products.insert(0, newProduct);
-    HostingerApiClient.instance.saveProduct(newProduct);
-    _syncWithCustomerCatalog();
+    _syncProductsInLocalCustomerCatalog();
     notifyListeners();
+    return null;
   }
 
-  void editProduct({
+  Future<String?> editProduct({
     required String id,
     required String name,
     required String category,
@@ -767,35 +796,75 @@ class VendorDemoController extends ChangeNotifier {
     String? imageUrl,
     int? stockQuantity,
     bool? isAvailable,
-  }) {
+  }) async {
     final index = products.indexWhere((p) => p.id == id);
-    if (index != -1) {
-      final old = products[index];
-      products[index] = Product(
-        id: old.id,
-        vendorId: old.vendorId,
-        categoryId: old.categoryId,
-        category: category,
-        name: name,
-        description: description,
-        price: price,
-        discountPrice: discountPrice,
-        stockQuantity: stockQuantity ?? old.stockQuantity,
-        isAvailable: isAvailable ?? old.isAvailable,
-        imageUrl: imageUrl ?? old.imageUrl,
-        createdAt: old.createdAt,
-      );
-      HostingerApiClient.instance.saveProduct(products[index]);
-      _syncWithCustomerCatalog();
-      notifyListeners();
+    if (index == -1) return 'Product not found';
+    final old = products[index];
+    final effectiveStoreId = _resolveEffectiveStoreId();
+    final updated = Product(
+      id: old.id,
+      vendorId: effectiveStoreId,
+      categoryId: old.categoryId,
+      category: category,
+      name: name,
+      description: description,
+      price: price,
+      discountPrice: discountPrice,
+      stockQuantity: stockQuantity ?? old.stockQuantity,
+      isAvailable: isAvailable ?? old.isAvailable,
+      imageUrl: imageUrl ?? old.imageUrl,
+      createdAt: old.createdAt,
+    );
+    final res = await HostingerApiClient.instance.saveProductWithResult(updated);
+    if (!HostingerApiClient.instance.isTestEnvironment &&
+        (res == null || res['ok'] != true)) {
+      return res?['error']?.toString() ??
+          HostingerApiClient.instance.lastError ??
+          'Failed to update product on server';
     }
+    products[index] = updated;
+    _syncProductsInLocalCustomerCatalog();
+    notifyListeners();
+    return null;
   }
 
-  void deleteProduct(String id) {
+  Future<String?> deleteProduct(String id) async {
+    final effectiveStoreId = _resolveEffectiveStoreId();
+    final ok = await HostingerApiClient.instance.deleteProduct(id, vendorId: effectiveStoreId);
+    if (!HostingerApiClient.instance.isTestEnvironment && !ok) {
+      return HostingerApiClient.instance.lastError ?? 'Failed to delete product on server';
+    }
     products.removeWhere((p) => p.id == id);
-    HostingerApiClient.instance.deleteProduct(id, vendorId: activeStoreId);
-    _syncWithCustomerCatalog();
+    _syncProductsInLocalCustomerCatalog();
     notifyListeners();
+    return null;
+  }
+
+  void _syncProductsInLocalCustomerCatalog() {
+    final idx = CustomerDemoData.stores.indexWhere((s) => s.id == activeStoreId);
+    if (idx != -1) {
+      final oldStore = CustomerDemoData.stores[idx];
+      CustomerDemoData.stores[idx] = DemoStore(
+        id: oldStore.id,
+        name: store.name,
+        categoryId: oldStore.categoryId,
+        categoryName: store.category,
+        description: oldStore.description,
+        address: store.address,
+        rating: store.rating,
+        reviewCount: store.reviewCount,
+        deliveryTime: oldStore.deliveryTime,
+        deliveryFee: oldStore.deliveryFee,
+        badges: oldStore.badges,
+        isOpen: store.isOpen,
+        imageUrl: store.bannerUrl ?? oldStore.imageUrl,
+        logoUrl: store.logoUrl ?? oldStore.logoUrl,
+        ownerName: store.ownerName ?? oldStore.ownerName,
+        phone: store.phone,
+        operatingHours: store.operatingHours,
+        products: List<Product>.from(products),
+      );
+    }
   }
 
   void _syncWithCustomerCatalog() {

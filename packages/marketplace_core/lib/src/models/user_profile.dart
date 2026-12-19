@@ -42,9 +42,12 @@ class UserProfile {
   final String id;
   final String phone;
   final String fullName;
+  final String? email;
+  final String? username;
   final String? avatarUrl;
   final UserRole role;
   final String? storeId;
+  final String? storeName;
   final String? status;
   final bool isActive;
   final DateTime createdAt;
@@ -54,9 +57,12 @@ class UserProfile {
     required this.id,
     required this.phone,
     required this.fullName,
+    this.email,
+    this.username,
     this.avatarUrl,
     required this.role,
     this.storeId,
+    this.storeName,
     this.status,
     this.isActive = true,
     required this.createdAt,
@@ -67,9 +73,12 @@ class UserProfile {
     String? id,
     String? phone,
     String? fullName,
+    String? email,
+    String? username,
     String? avatarUrl,
     UserRole? role,
     String? storeId,
+    String? storeName,
     String? status,
     bool? isActive,
     DateTime? createdAt,
@@ -79,9 +88,12 @@ class UserProfile {
       id: id ?? this.id,
       phone: phone ?? this.phone,
       fullName: fullName ?? this.fullName,
+      email: email ?? this.email,
+      username: username ?? this.username,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       role: role ?? this.role,
       storeId: storeId ?? this.storeId,
+      storeName: storeName ?? this.storeName,
       status: status ?? this.status,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
@@ -95,13 +107,19 @@ class UserProfile {
         (statusStr == null
             ? true
             : (statusStr.toLowerCase() == 'active' || statusStr.toLowerCase() == 'approved'));
+    final rawEmail = json['email']?.toString().trim();
+    final rawUsername = json['username']?.toString().trim();
+    final rawStoreName = (json['store_name'] ?? json['business_name'])?.toString().trim();
     return UserProfile(
       id: json['id'] as String,
       phone: json['phone'] as String? ?? '',
       fullName: json['full_name'] as String? ?? 'User',
+      email: (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : null,
+      username: (rawUsername != null && rawUsername.isNotEmpty) ? rawUsername : null,
       avatarUrl: json['avatar_url'] as String?,
       role: UserRole.fromString(json['role'] as String? ?? 'customer'),
       storeId: json['store_id']?.toString(),
+      storeName: (rawStoreName != null && rawStoreName.isNotEmpty) ? rawStoreName : null,
       status: statusStr,
       isActive: isActiveParsed,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
@@ -114,9 +132,12 @@ class UserProfile {
       'id': id,
       'phone': phone,
       'full_name': fullName,
+      if (email != null && email!.isNotEmpty) 'email': email,
+      if (username != null && username!.isNotEmpty) 'username': username,
       'avatar_url': avatarUrl,
       'role': role.toDbString(),
       if (storeId != null) 'store_id': storeId,
+      if (storeName != null && storeName!.isNotEmpty) 'store_name': storeName,
       if (status != null) 'status': status,
       'is_active': isActive,
       'created_at': createdAt.toIso8601String(),

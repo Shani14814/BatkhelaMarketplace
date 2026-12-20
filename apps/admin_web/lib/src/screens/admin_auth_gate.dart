@@ -333,7 +333,7 @@ class _AdminAuthGateState extends State<AdminAuthGate> {
                             ),
                           ),
                           child: const Text(
-                            'Parsalpanda Admin • v2.5',
+                            'Parsalpanda Admin • v2.6',
                             style: TextStyle(
                               color: AppColors.primaryDark,
                               fontSize: 11,

@@ -93,6 +93,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _handleAdminSignOut() async {
     AdminDemoController.instance.stopLiveSync();
+    AdminDemoController.instance.resetToEmpty();
     if (!HostingerApiClient.instance.isTestEnvironment ||
         HostingerApiClient.instance.allowPersistenceInTests) {
       try {
@@ -190,15 +191,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Container(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
             alignment: Alignment.centerLeft,
-            child: Row(
+            child: const Row(
               children: [
-                const ParsalpandaBrandLogo.mark(
+                ParsalpandaBrandLogo.mark(
                   size: 42,
                   borderRadius: 12,
                   showShadow: true,
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
+                SizedBox(width: 12),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -355,7 +356,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       SizedBox(width: 7),
                       Flexible(
                         child: Text(
-                          'Parsalpanda Admin • v2.5',
+                          'Parsalpanda Admin • v2.6',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1594,54 +1595,107 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ),
 
-        if (pending.isNotEmpty) ...[
-          Row(
-            children: [
-              const Text(
-                'Vendor Applications Pending Approval',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
-              ),
-              const SizedBox(width: 8),
-              CircleAvatar(
-                radius: 10,
-                backgroundColor: AppColors.coral,
-                child: Text(
-                  '${pending.length}',
-                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...pending.map((v) => _buildVendorApplicationCard(v)),
-          const SizedBox(height: 24),
-        ],
-
-        const Text(
-          'Approved Marketplace Stores',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-        ),
-        const SizedBox(height: 12),
-        if (approved.isEmpty)
+        if (pending.isEmpty && approved.isEmpty && suspendedOrRejected.isEmpty) ...[
           _buildExecutiveCard(
-            child: const Center(
-              child: Text(
-                'No approved stores match your current filter.',
-                style: TextStyle(color: Color(0xFF64748B)),
+            padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.storefront_outlined, size: 44, color: Colors.grey.shade400),
+                  const SizedBox(height: 12),
+                  Text(
+                    _vendorStatusFilter == 'Pending'
+                        ? 'No pending vendor applications'
+                        : (_vendorSearchQuery.isNotEmpty
+                            ? 'No vendors match "$_vendorSearchQuery"'
+                            : 'No stores registered yet'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Only live merchants registered in MySQL appear here.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                ],
               ),
             ),
-          )
-        else
-          ...approved.map((v) => _buildVendorApplicationCard(v)),
+          ),
+        ] else ...[
+          if (pending.isNotEmpty) ...[
+            Row(
+              children: [
+                const Text(
+                  'Vendor Applications Pending Approval',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
+                ),
+                const SizedBox(width: 8),
+                CircleAvatar(
+                  radius: 10,
+                  backgroundColor: AppColors.coral,
+                  child: Text(
+                    '${pending.length}',
+                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...pending.map((v) => _buildVendorApplicationCard(v)),
+            const SizedBox(height: 24),
+          ] else if (_vendorStatusFilter == 'All' && _vendorSearchQuery.isEmpty) ...[
+            _buildExecutiveCard(
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: const Row(
+                children: [
+                  Icon(Icons.check_circle_outline_rounded, color: AppColors.success, size: 20),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'No pending vendor applications',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
-        if (suspendedOrRejected.isNotEmpty) ...[
-          const SizedBox(height: 24),
           const Text(
-            'Suspended & Declined Stores',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+            'Approved Marketplace Stores',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
           ),
           const SizedBox(height: 12),
-          ...suspendedOrRejected.map((v) => _buildVendorApplicationCard(v)),
+          if (approved.isEmpty)
+            _buildExecutiveCard(
+              child: const Center(
+                child: Text(
+                  'No approved stores match your current filter.',
+                  style: TextStyle(color: Color(0xFF64748B)),
+                ),
+              ),
+            )
+          else
+            ...approved.map((v) => _buildVendorApplicationCard(v)),
+
+          if (suspendedOrRejected.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Text(
+              'Suspended & Declined Stores',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+            ),
+            const SizedBox(height: 12),
+            ...suspendedOrRejected.map((v) => _buildVendorApplicationCard(v)),
+          ],
         ],
       ],
     );
@@ -1866,6 +1920,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: const Text('Reactivate Store', style: TextStyle(fontSize: 12)),
                 ),
               ],
+              OutlinedButton.icon(
+                onPressed: () => _confirmDeleteVendor(v),
+                icon: const Icon(Icons.delete_outline_rounded, size: 14),
+                label: const Text('Delete', style: TextStyle(fontSize: 12)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: BorderSide(color: AppColors.error.withValues(alpha: 0.45)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
             ],
           );
 
@@ -2335,54 +2400,86 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ),
 
-        if (pending.isNotEmpty) ...[
-          Row(
-            children: [
-              const Text(
-                'Rider Applicants Awaiting Verification',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
-              ),
-              const SizedBox(width: 8),
-              CircleAvatar(
-                radius: 10,
-                backgroundColor: AppColors.coral,
-                child: Text(
-                  '${pending.length}',
-                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...pending.map(_buildRiderCard),
-          const SizedBox(height: 24),
-        ],
-
-        const Text(
-          'Active Delivery Fleet Roster',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-        ),
-        const SizedBox(height: 12),
-        if (approved.isEmpty)
+        if (pending.isEmpty && approved.isEmpty && suspendedOrRejected.isEmpty) ...[
           _buildExecutiveCard(
-            child: const Center(
-              child: Text(
-                'No active riders match your current filter.',
-                style: TextStyle(color: Color(0xFF64748B)),
+            padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.two_wheeler_outlined, size: 44, color: Colors.grey.shade400),
+                  const SizedBox(height: 12),
+                  Text(
+                    _riderStatusFilter == 'Pending'
+                        ? 'No pending rider applications'
+                        : (_riderSearchQuery.isNotEmpty
+                            ? 'No riders match "$_riderSearchQuery"'
+                            : 'No riders registered yet'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Only live delivery riders registered in MySQL appear here.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                ],
               ),
             ),
-          )
-        else
-          ...approved.map(_buildRiderCard),
+          ),
+        ] else ...[
+          if (pending.isNotEmpty) ...[
+            Row(
+              children: [
+                const Text(
+                  'Rider Applicants Awaiting Verification',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coral),
+                ),
+                const SizedBox(width: 8),
+                CircleAvatar(
+                  radius: 10,
+                  backgroundColor: AppColors.coral,
+                  child: Text(
+                    '${pending.length}',
+                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...pending.map(_buildRiderCard),
+            const SizedBox(height: 24),
+          ],
 
-        if (suspendedOrRejected.isNotEmpty) ...[
-          const SizedBox(height: 24),
           const Text(
-            'Suspended & Declined Riders',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+            'Active Delivery Fleet Roster',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
           ),
           const SizedBox(height: 12),
-          ...suspendedOrRejected.map(_buildRiderCard),
+          if (approved.isEmpty)
+            _buildExecutiveCard(
+              child: const Center(
+                child: Text(
+                  'No active riders match your current filter.',
+                  style: TextStyle(color: Color(0xFF64748B)),
+                ),
+              ),
+            )
+          else
+            ...approved.map(_buildRiderCard),
+
+          if (suspendedOrRejected.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Text(
+              'Suspended & Declined Riders',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+            ),
+            const SizedBox(height: 12),
+            ...suspendedOrRejected.map(_buildRiderCard),
+          ],
         ],
       ],
     );
@@ -2594,6 +2691,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: const Text('Reactivate', style: TextStyle(fontSize: 12)),
                 ),
               ],
+              OutlinedButton.icon(
+                onPressed: () => _confirmDeleteRider(r),
+                icon: const Icon(Icons.delete_outline_rounded, size: 14),
+                label: const Text('Delete', style: TextStyle(fontSize: 12)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: BorderSide(color: AppColors.error.withValues(alpha: 0.45)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
             ],
           );
 
@@ -2612,6 +2720,134 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           );
         },
       ),
+    );
+  }
+
+  void _confirmDeleteVendor(AdminVendorApplication vendor) {
+    bool isDeleting = false;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: const Row(
+                children: [
+                  Icon(Icons.delete_forever_rounded, color: AppColors.error),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Delete Vendor Store?',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                'Permanently delete "${vendor.businessName}" (Owner: ${vendor.ownerName}) along with its vendor account and menu products from MySQL? This action cannot be undone.',
+                style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155)),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isDeleting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isDeleting
+                      ? null
+                      : () async {
+                          setDialogState(() => isDeleting = true);
+                          final ok = await AdminDemoController.instance.deleteVendor(vendor.id);
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? 'Vendor "${vendor.businessName}" permanently deleted.'
+                                    : 'Failed to delete vendor from server.',
+                              ),
+                              backgroundColor: ok ? AppColors.success : AppColors.error,
+                            ),
+                          );
+                        },
+                  child: Text(isDeleting ? 'Deleting...' : 'Delete Permanently'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _confirmDeleteRider(AdminRiderApplication rider) {
+    bool isDeleting = false;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: const Row(
+                children: [
+                  Icon(Icons.delete_forever_rounded, color: AppColors.error),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Delete Rider Account?',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                'Permanently delete rider "${rider.riderName}" (${rider.phone}) from MySQL? This action cannot be undone.',
+                style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155)),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isDeleting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isDeleting
+                      ? null
+                      : () async {
+                          setDialogState(() => isDeleting = true);
+                          final ok = await AdminDemoController.instance.deleteRider(rider.id);
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? 'Rider "${rider.riderName}" permanently deleted.'
+                                    : 'Failed to delete rider from server.',
+                              ),
+                              backgroundColor: ok ? AppColors.success : AppColors.error,
+                            ),
+                          );
+                        },
+                  child: Text(isDeleting ? 'Deleting...' : 'Delete Permanently'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2803,7 +3039,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             label: const Text('New Campaign'),
           ),
         ),
-        ...ctrl.promotions.map((prom) {
+        if (ctrl.promotions.isEmpty)
+          _buildExecutiveCard(
+            padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.campaign_outlined, size: 42, color: Colors.grey.shade400),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'No active promotion campaigns yet',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Click "New Campaign" above to publish a live promotion banner.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          ...ctrl.promotions.map((prom) {
           return _buildExecutiveCard(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(16),
@@ -2972,7 +3235,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ],
               ),
               subtitle: Text(
-                '${city.province} • ${city.vendorCount} Active Stores',
+                '${city.province} • ${city.id == 'CITY-1' ? ctrl.activeVendorsCount : city.vendorCount} Active Stores',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               trailing: Switch(

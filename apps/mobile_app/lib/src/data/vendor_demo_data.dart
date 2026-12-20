@@ -75,44 +75,44 @@ class VendorStoreProfile {
     required this.phone,
     required this.address,
     required this.operatingHours,
-    this.ownerName = 'Khyber Shinwari Master Chef',
-    this.cnic = '15402-9876543-1',
-    this.logoUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80',
-    this.bannerUrl = 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&q=80',
+    this.ownerName = '',
+    this.cnic = '',
+    this.logoUrl,
+    this.bannerUrl,
     this.lat,
     this.lng,
     this.deliveryRadiusKm = 5.0,
     this.isOpen = true,
-    this.isVerified = true,
-    this.applicationStatus = 'approved',
-    this.rating = 4.9,
-    this.reviewCount = 240,
+    this.isVerified = false,
+    this.applicationStatus = 'pending',
+    this.rating = 5.0,
+    this.reviewCount = 0,
   });
 }
 
-/// Centralized In-Memory Vendor Demo State Controller
+/// Centralized Vendor State Controller (STRICTLY EMPTY until synced from MySQL)
 class VendorDemoController extends ChangeNotifier {
   static final VendorDemoController instance = VendorDemoController._();
   VendorDemoController._();
 
-  String activeStoreId = 'store-1';
+  String activeStoreId = '';
 
-  // Store Profile
+  // Store Profile (populated strictly from authenticated merchant's live MySQL record)
   final VendorStoreProfile store = VendorStoreProfile(
-    name: 'Khyber Shinwari Tikka & Karahi',
+    name: 'Your Store',
     category: 'Restaurants & BBQ',
-    phone: '+92 345 9876543',
-    address: 'Main GT Road, Near Bypass Chowk, Batkhela',
-    operatingHours: '11:00 AM – 11:30 PM (Daily)',
-    ownerName: 'Khyber Shinwari Master Chef',
-    cnic: '15402-9876543-1',
-    logoUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&q=80',
+    phone: '',
+    address: '',
+    operatingHours: '09:00 AM – 11:00 PM (Daily)',
+    ownerName: '',
+    cnic: '',
+    logoUrl: null,
+    bannerUrl: null,
     isOpen: true,
-    isVerified: true,
-    applicationStatus: 'approved',
-    rating: 4.9,
-    reviewCount: 240,
+    isVerified: false,
+    applicationStatus: 'pending',
+    rating: 5.0,
+    reviewCount: 0,
   );
 
   bool get isCurrentVendorVerified => store.isVerified;
@@ -279,177 +279,153 @@ class VendorDemoController extends ChangeNotifier {
     return ok;
   }
 
-  // Live Orders
-  final List<MarketplaceOrder> orders = [
-    // 1. Placed / Urgent Pending
-    MarketplaceOrder(
-      id: 'ORD-501',
-      orderNumber: 1042,
-      customerId: 'CUST-01',
-      vendorId: 'store-1',
-      subtotal: 2150.0,
-      deliveryFee: 100.0,
-      platformFee: 30.0,
-      totalAmount: 2280.0,
-      status: OrderStatus.placed,
-      deliveryAddress: 'Main Bazaar Road, Near GPO, Batkhela',
-      customerNotes: 'Please prepare medium spicy and include extra raita.',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
-      items: const [
-        OrderItem(
-          id: 'it-1',
-          orderId: 'ORD-501',
-          productName: 'Shinwari Mutton Karahi (Full KG)',
-          unitPrice: 2150.0,
-          quantity: 1,
-          totalPrice: 2150.0,
-        ),
-      ],
-    ),
+  // Live Orders (STRICTLY EMPTY until synced from MySQL)
+  final List<MarketplaceOrder> orders = [];
 
-    // 2. Placed / Pending
-    MarketplaceOrder(
-      id: 'ORD-506',
-      orderNumber: 1045,
-      customerId: 'CUST-06',
-      vendorId: 'store-1',
-      subtotal: 1100.0,
-      deliveryFee: 60.0,
-      platformFee: 20.0,
-      totalAmount: 1180.0,
-      status: OrderStatus.placed,
-      deliveryAddress: 'Thana Road, Near Bridge, Batkhela',
-      customerNotes: 'Please deliver hot with fresh lemon and ginger garnish.',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 8)),
-      items: const [
-        OrderItem(
-          id: 'it-10',
-          orderId: 'ORD-506',
-          productName: 'Special Chicken White Karahi (Half KG)',
-          unitPrice: 990.0,
-          quantity: 1,
-          totalPrice: 990.0,
-        ),
-        OrderItem(
-          id: 'it-11',
-          orderId: 'ORD-506',
-          productName: 'Kandahari Roghani Naan',
-          unitPrice: 40.0,
-          quantity: 2,
-          totalPrice: 80.0,
-        ),
-      ],
-    ),
+  /// Resets vendor state to empty (used on sign-out and tests)
+  void resetToEmpty() {
+    activeStoreId = '';
+    store.name = 'Your Store';
+    store.category = 'Restaurants & BBQ';
+    store.phone = '';
+    store.address = '';
+    store.ownerName = '';
+    store.cnic = '';
+    store.logoUrl = null;
+    store.bannerUrl = null;
+    store.isOpen = true;
+    store.isVerified = false;
+    store.applicationStatus = 'pending';
+    orders.clear();
+    products.clear();
+    liveApprovedRiders.clear();
+    riderApplications.clear();
+    _hasSyncedLiveRiders = false;
+    notifyListeners();
+  }
 
-    // 3. Accepted
-    MarketplaceOrder(
-      id: 'ORD-502',
-      orderNumber: 1043,
-      customerId: 'CUST-02',
-      vendorId: 'store-1',
-      subtotal: 1300.0,
-      deliveryFee: 80.0,
-      platformFee: 20.0,
-      totalAmount: 1400.0,
-      status: OrderStatus.accepted,
-      deliveryAddress: 'Civil Hospital Colony, House #14, Batkhela',
-      customerNotes: 'Please send hot naan fresh from tandoor.',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 18)),
-      items: const [
-        OrderItem(
-          id: 'it-2',
-          orderId: 'ORD-502',
-          productName: 'Dumba Namkeen Tikka Skewer',
-          unitPrice: 580.0,
-          quantity: 2,
-          totalPrice: 1160.0,
-        ),
-        OrderItem(
-          id: 'it-3',
-          orderId: 'ORD-502',
-          productName: 'Kandahari Roghani Naan',
-          unitPrice: 40.0,
-          quantity: 3,
-          totalPrice: 120.0,
-        ),
-      ],
-    ),
+  /// Isolated test-only fixture seeder — NEVER called in live production runtime.
+  @visibleForTesting
+  void seedDemoFixturesForTesting() {
+    activeStoreId = 'store-test-1';
+    store.name = 'Test Shinwari Kitchen';
+    store.category = 'Restaurants & BBQ';
+    store.phone = '+92 300 0000001';
+    store.address = 'Main GT Road, Batkhela';
+    store.operatingHours = '11:00 AM – 11:30 PM (Daily)';
+    store.ownerName = 'Test Merchant Owner';
+    store.cnic = '15402-0000001-1';
+    store.isOpen = true;
+    store.isVerified = true;
+    store.applicationStatus = 'approved';
+    store.rating = 4.9;
+    store.reviewCount = 42;
 
-    // 4. In Kitchen / Preparing
-    MarketplaceOrder(
-      id: 'ORD-503',
-      orderNumber: 1040,
-      customerId: 'CUST-03',
-      vendorId: 'store-1',
-      subtotal: 720.0,
-      deliveryFee: 50.0,
-      platformFee: 20.0,
-      totalAmount: 790.0,
-      status: OrderStatus.preparing,
-      deliveryAddress: 'Degree College Road, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 32)),
-      items: const [
-        OrderItem(
-          id: 'it-4',
-          orderId: 'ORD-503',
-          productName: 'Peshawari Chapli Kabab (Per Piece)',
-          unitPrice: 180.0,
-          quantity: 4,
-          totalPrice: 720.0,
+    orders
+      ..clear()
+      ..addAll([
+        MarketplaceOrder(
+          id: 'ORD-TEST-501',
+          orderNumber: 1042,
+          customerId: 'CUST-01',
+          vendorId: 'store-test-1',
+          subtotal: 2150.0,
+          deliveryFee: 100.0,
+          platformFee: 30.0,
+          totalAmount: 2280.0,
+          status: OrderStatus.placed,
+          deliveryAddress: 'Main Bazaar Road, Near GPO, Batkhela',
+          customerNotes: 'Please prepare medium spicy.',
+          createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          items: const [
+            OrderItem(
+              id: 'it-test-1',
+              orderId: 'ORD-TEST-501',
+              productName: 'Shinwari Mutton Karahi (Full KG)',
+              unitPrice: 2150.0,
+              quantity: 1,
+              totalPrice: 2150.0,
+            ),
+          ],
         ),
-      ],
-    ),
+        MarketplaceOrder(
+          id: 'ORD-TEST-502',
+          orderNumber: 1043,
+          customerId: 'CUST-02',
+          vendorId: 'store-test-1',
+          subtotal: 1300.0,
+          deliveryFee: 80.0,
+          platformFee: 20.0,
+          totalAmount: 1400.0,
+          status: OrderStatus.accepted,
+          deliveryAddress: 'Civil Hospital Colony, Batkhela',
+          createdAt: DateTime.now().subtract(const Duration(minutes: 18)),
+          items: const [
+            OrderItem(
+              id: 'it-test-2',
+              orderId: 'ORD-TEST-502',
+              productName: 'Dumba Namkeen Tikka Skewer',
+              unitPrice: 580.0,
+              quantity: 2,
+              totalPrice: 1160.0,
+            ),
+          ],
+        ),
+      ]);
 
-    // 5. Ready for Pickup
-    MarketplaceOrder(
-      id: 'ORD-504',
-      orderNumber: 1038,
-      customerId: 'CUST-04',
-      vendorId: 'store-1',
-      subtotal: 4300.0,
-      deliveryFee: 0.0,
-      platformFee: 50.0,
-      totalAmount: 4350.0,
-      status: OrderStatus.readyForPickup,
-      deliveryAddress: 'Zafar Park Road, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 45)),
-      items: const [
-        OrderItem(
-          id: 'it-5',
-          orderId: 'ORD-504',
-          productName: 'Shinwari Mutton Karahi (Full KG)',
-          unitPrice: 2150.0,
-          quantity: 2,
-          totalPrice: 4300.0,
+    products
+      ..clear()
+      ..addAll([
+        Product(
+          id: 'prod-test-1',
+          vendorId: 'store-test-1',
+          name: 'Shinwari Mutton Karahi (Full KG)',
+          description: 'Prepared with fresh tomatoes, green chillies & ginger',
+          price: 2400.0,
+          discountPrice: 2150.0,
+          category: 'Karahi Special',
+          imageUrl: 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=400&auto=format&fit=crop&q=80',
+          isAvailable: true,
+          stockQuantity: 25,
+          createdAt: DateTime(2026, 1, 1),
         ),
-      ],
-    ),
+        Product(
+          id: 'prod-test-2',
+          vendorId: 'store-test-1',
+          name: 'Peshawari Chapli Kabab (Per Piece)',
+          description: 'Spiced beef patty',
+          price: 180.0,
+          category: 'Kababs & BBQ',
+          imageUrl: 'https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=400&auto=format&fit=crop&q=80',
+          isAvailable: true,
+          stockQuantity: 60,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      ]);
 
-    // 6. Delivered
-    MarketplaceOrder(
-      id: 'ORD-505',
-      orderNumber: 1035,
-      customerId: 'CUST-05',
-      vendorId: 'store-1',
-      subtotal: 1800.0,
-      deliveryFee: 100.0,
-      platformFee: 30.0,
-      totalAmount: 1930.0,
-      status: OrderStatus.delivered,
-      deliveryAddress: 'Thana Road, Batkhela',
-      createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-      items: const [
-        OrderItem(
-          id: 'it-6',
-          orderId: 'ORD-505',
-          productName: 'Dumba Namkeen Tikka Skewer',
-          unitPrice: 580.0,
-          quantity: 3,
-          totalPrice: 1740.0,
+    riderApplications
+      ..clear()
+      ..add(
+        DemoRiderApplication(
+          id: 'rider-test-01',
+          name: 'Test Fleet Rider',
+          phone: '+92 300 0000011',
+          vehicleType: 'Honda CG 125cc',
+          cnic: '15402-0000001-1',
+          rating: 4.9,
+          completedDeliveries: 15,
+          assignedStoreId: 'store-test-1',
+          assignedStoreName: 'Test Shinwari Kitchen',
+          availabilityStatus: 'free',
+          lat: 34.6194,
+          lng: 71.9735,
+          locationName: 'Main Bazaar, Batkhela',
+          status: RiderApplicationStatus.approved,
         ),
-      ],
-    ),
-  ];
+      );
+    _hasSyncedLiveRiders = false;
+    notifyListeners();
+  }
 
   // Real approved riders synced from backend action=state
   bool _hasSyncedLiveRiders = false;
@@ -819,109 +795,8 @@ class VendorDemoController extends ChangeNotifier {
     }
   }
 
-  // Complete Rich Product Catalog for Vendor
-  final List<Product> products = [
-    Product(
-      id: 'prod-1',
-      vendorId: 'store-1',
-      name: 'Shinwari Mutton Karahi (Full KG)',
-      description: 'Prepared in pure lamb fat with fresh tomatoes, green chillies & ginger',
-      price: 2400.0,
-      discountPrice: 2150.0,
-      category: 'Karahi Special',
-      imageUrl: 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 25,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-2',
-      vendorId: 'store-1',
-      name: 'Peshawari Chapli Kabab (Per Piece)',
-      description: 'Spiced beef patty garnished with fresh tomato slices and coriander',
-      price: 180.0,
-      category: 'Kababs & BBQ',
-      imageUrl: 'https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 60,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-3',
-      vendorId: 'store-1',
-      name: 'Dumba Namkeen Tikka Skewer',
-      description: 'Charcoal grilled salted mutton chunks on skewers',
-      price: 650.0,
-      discountPrice: 580.0,
-      category: 'Kababs & BBQ',
-      imageUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 40,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-4',
-      vendorId: 'store-1',
-      name: 'Kandahari Roghani Naan',
-      description: 'Tandoori sesame seed flatbread with butter coating',
-      price: 40.0,
-      category: 'Tandoor',
-      imageUrl: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 120,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-5',
-      vendorId: 'store-1',
-      name: 'Special Chicken White Karahi (Half KG)',
-      description: 'Mild black pepper yogurt chicken karahi prepared with fresh cream',
-      price: 1100.0,
-      discountPrice: 990.0,
-      category: 'Karahi Special',
-      imageUrl: 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 30,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-6',
-      vendorId: 'store-1',
-      name: 'Chicken Malai Boti Skewer (6 Pcs)',
-      description: 'Boneless tender chicken breast cubes marinated in cream and green herbs',
-      price: 520.0,
-      discountPrice: 480.0,
-      category: 'Kababs & BBQ',
-      imageUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 45,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-7',
-      vendorId: 'store-1',
-      name: 'Garlic Butter Naan',
-      description: 'Fresh tandoori naan coated in minced garlic, parsley and desi butter',
-      price: 60.0,
-      category: 'Tandoor',
-      imageUrl: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 80,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-    Product(
-      id: 'prod-8',
-      vendorId: 'store-1',
-      name: 'Special Malakand Raita & Salad Bowl',
-      description: 'Chilled mint zeera yogurt with fresh cucumber and onion salad',
-      price: 100.0,
-      category: 'Sides & Drinks',
-      imageUrl: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=400&auto=format&fit=crop&q=80',
-      isAvailable: true,
-      stockQuantity: 50,
-      createdAt: DateTime(2026, 1, 1),
-    ),
-  ];
+  // Live Product Catalog for Vendor (STRICTLY EMPTY until synced from MySQL)
+  final List<Product> products = [];
 
   String _resolveEffectiveStoreId() {
     final profile = AuthService.instance.currentProfile;
@@ -1141,57 +1016,8 @@ class VendorDemoController extends ChangeNotifier {
     return HostingerApiClient.instance.saveStore(payload);
   }
 
-  // Super Admin-Approved Rider Fleet (Demo Fallback Only)
-  final List<DemoRiderApplication> riderApplications = [
-    DemoRiderApplication(
-      id: 'rider-01',
-      name: 'Kamran Khan',
-      phone: '+92 344 1122334',
-      vehicleType: 'Honda CG 125cc (Red)',
-      cnic: '15402-1234567-1',
-      rating: 4.9,
-      completedDeliveries: 280,
-      assignedStoreId: 'store-1',
-      assignedStoreName: 'Khyber Shinwari Tikka & Karahi',
-      availabilityStatus: 'free',
-      lat: 34.6194,
-      lng: 71.9735,
-      locationName: 'Main Bazaar, Batkhela',
-      status: RiderApplicationStatus.approved,
-    ),
-    DemoRiderApplication(
-      id: 'rider-02',
-      name: 'Sohail Ahmad',
-      phone: '+92 301 5566778',
-      vehicleType: 'United 70cc Motorbike',
-      cnic: '15402-9876543-3',
-      rating: 4.8,
-      completedDeliveries: 95,
-      assignedStoreId: 'ALL',
-      assignedStoreName: 'All Vendors',
-      availabilityStatus: 'free',
-      lat: 34.6210,
-      lng: 71.9752,
-      locationName: 'College Road, Batkhela',
-      status: RiderApplicationStatus.approved,
-    ),
-    DemoRiderApplication(
-      id: 'rider-03',
-      name: 'Naveed Malakand',
-      phone: '+92 333 7788990',
-      vehicleType: 'Super Power 70cc',
-      cnic: '15402-5544332-9',
-      rating: 4.7,
-      completedDeliveries: 34,
-      assignedStoreId: 'ALL',
-      assignedStoreName: 'All Vendors',
-      availabilityStatus: 'out_for_delivery',
-      lat: 34.6260,
-      lng: 71.9790,
-      locationName: 'Hospital Road, Batkhela',
-      status: RiderApplicationStatus.approved,
-    ),
-  ];
+  // Super Admin-Approved Rider Fleet (STRICTLY EMPTY until synced from MySQL)
+  final List<DemoRiderApplication> riderApplications = [];
 
   void approveRider(String riderId) {
     final index = riderApplications.indexWhere((r) => r.id == riderId);

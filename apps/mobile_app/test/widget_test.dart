@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:marketplace_core/marketplace_core.dart';
 import 'package:mobile_app/main.dart';
+import 'package:mobile_app/src/data/customer_demo_data.dart';
+import 'package:mobile_app/src/data/rider_demo_data.dart';
+import 'package:mobile_app/src/data/vendor_demo_data.dart';
 import 'package:mobile_app/src/screens/role_selector_screen.dart';
 
 void main() {
@@ -15,6 +18,15 @@ void main() {
       repository: DemoAuthRepository(),
       isDemoMode: true,
     );
+  });
+
+  test('Live runtime controllers initialize with ZERO hardcoded fake stores, orders, products, or riders', () {
+    expect(CustomerDemoData.stores, isEmpty);
+    expect(CustomerDemoData.demoOrders, isEmpty);
+    expect(VendorDemoController.instance.orders, isEmpty);
+    expect(VendorDemoController.instance.products, isEmpty);
+    expect(VendorDemoController.instance.riderApplications, isEmpty);
+    expect(RiderDemoController.instance.assignments, isEmpty);
   });
 
   testWidgets('App launch renders AuthGate with Sign In / Create Account tabs and demo mode switch', (WidgetTester tester) async {

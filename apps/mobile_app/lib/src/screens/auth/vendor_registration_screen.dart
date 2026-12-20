@@ -119,7 +119,7 @@ class _VendorRegistrationScreenState extends State<VendorRegistrationScreen> {
       VendorDemoController.instance.activeStoreId = resolvedStoreId;
     }
 
-    AuthService.instance.updateCurrentProfile(
+    await AuthService.instance.updateCurrentProfile(
       UserProfile(
         id: resolvedId,
         phone: _phoneCtrl.text.trim(),

@@ -12,6 +12,14 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  setUp(() {
+    CustomerDemoData.seedDemoFixturesForTesting();
+  });
+
+  tearDown(() {
+    CustomerDemoData.resetToEmpty();
+  });
+
   Widget buildTestApp(Widget home) {
     return MaterialApp(
       theme: AppTheme.lightTheme,
@@ -47,7 +55,7 @@ void main() {
       expect(find.text(CustomerDemoData.activeDeliveryAddress), findsOneWidget);
       expect(find.text('Parsalpanda Express'), findsOneWidget);
       expect(find.text('Nearby Stores on Parsalpanda'), findsOneWidget);
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsWidgets);
+      expect(find.text('Test Shinwari Kitchen'), findsWidgets);
     });
 
     testWidgets('CustomerHomeScreen bottom navigation switches tabs cleanly', (tester) async {
@@ -88,7 +96,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Stores (1)'), findsOneWidget);
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
+      expect(find.text('Test Shinwari Kitchen'), findsOneWidget);
       expect(find.text('Shinwari Mutton Karahi (Full KG)'), findsOneWidget);
     });
 
@@ -106,7 +114,7 @@ void main() {
       await tester.pumpWidget(buildTestApp(StoreDetailScreen(store: store)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
+      expect(find.text('Test Shinwari Kitchen'), findsOneWidget);
       expect(find.text('Shinwari Mutton Karahi (Full KG)'), findsWidgets);
       expect(find.text('Open Now'), findsOneWidget);
 
@@ -130,7 +138,7 @@ void main() {
         repository: DemoAuthRepository(),
         isDemoMode: true,
       );
-      AuthService.instance.updateCurrentProfile(
+      await AuthService.instance.updateCurrentProfile(
         UserProfile(
           id: 'user-isolated-999',
           phone: '+923459990001',

@@ -6,8 +6,10 @@ class DemoNotificationRepository implements NotificationRepository {
   final List<MarketplaceNotification> _notifications = [];
   final _streamController = StreamController<List<MarketplaceNotification>>.broadcast();
 
-  DemoNotificationRepository() {
-    _seedDemoNotifications();
+  DemoNotificationRepository({bool seedDemoData = true}) {
+    if (seedDemoData) {
+      _seedDemoNotifications();
+    }
   }
 
   void _seedDemoNotifications() {

@@ -43,21 +43,30 @@ void main() async {
         repository: SupabaseAuthRepository(),
         isDemoMode: false,
       );
-      MarketplaceDataService.instance.initialize(isDemoMode: false);
+      MarketplaceDataService.instance.initialize(
+        isDemoMode: false,
+        customNotificationRepo: DemoNotificationRepository(seedDemoData: false),
+      );
     } catch (e) {
       debugPrint('Supabase initialization failed. Defaulting to Demo Mode for safety.');
       AuthService.instance.initialize(
         repository: DemoAuthRepository(),
         isDemoMode: true,
       );
-      MarketplaceDataService.instance.initialize(isDemoMode: true);
+      MarketplaceDataService.instance.initialize(
+        isDemoMode: true,
+        customNotificationRepo: DemoNotificationRepository(seedDemoData: false),
+      );
     }
   } else {
     AuthService.instance.initialize(
       repository: DemoAuthRepository(),
       isDemoMode: true,
     );
-    MarketplaceDataService.instance.initialize(isDemoMode: true);
+    MarketplaceDataService.instance.initialize(
+      isDemoMode: true,
+      customNotificationRepo: DemoNotificationRepository(seedDemoData: false),
+    );
   }
 
   // Restore persisted session immediately from local storage (instant auto-login)

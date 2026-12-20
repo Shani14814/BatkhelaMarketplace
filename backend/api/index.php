@@ -3099,103 +3099,272 @@ try {
     }
 
     // ----------------------------------------------------
-    // ACTION: SEED (Protected: Super Admin Only)
+    // ACTION: ADMIN DELETE STORE (Super Admin Only — Permanent Cleanup)
+    // ----------------------------------------------------
+    if ($action === 'admin_delete_store') {
+        $adminClaims = requireAdminAuth($pdo);
+        $callerAdminId = (string)($adminClaims['user_id'] ?? '');
+        $storeId = trim((string)($body['store_id'] ?? $body['id'] ?? $_GET['store_id'] ?? $_GET['id'] ?? ''));
+        $explicitUserId = trim((string)($body['user_id'] ?? ''));
+        $deleteOwnerUser = !isset($body['delete_owner_user']) || (bool)$body['delete_owner_user'];
+
+        if ($storeId === '' && $explicitUserId === '') {
+            sendJsonError(400, 'Missing store_id or user_id', 'MISSING_FIELDS');
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $resolvedStoreId = $storeId;
+            $resolvedOwnerUserId = $explicitUserId;
+            $storeData = null;
+
+            if ($resolvedStoreId !== '') {
+                $stmtS = $pdo->prepare("SELECT id, data_json FROM btk_stores WHERE id = :sid LIMIT 1 FOR UPDATE");
+                $stmtS->execute([':sid' => $resolvedStoreId]);
+                $sRow = $stmtS->fetch();
+                if ($sRow) {
+                    $decodedS = json_decode($sRow['data_json'], true);
+                    if (is_array($decodedS)) {
+                        $storeData = $decodedS;
+                        if ($resolvedOwnerUserId === '') {
+                            $resolvedOwnerUserId = trim((string)($decodedS['owner_user_id'] ?? $decodedS['user_id'] ?? ''));
+                        }
+                    }
+                }
+            }
+
+            // Fallback: resolve owner vendor account by store_id or phone
+            if ($resolvedOwnerUserId === '' && $resolvedStoreId !== '') {
+                $hintPhone = is_array($storeData) ? normalizePhone($storeData['phone'] ?? '') : '';
+                $vendorUsers = $pdo->query("SELECT id, phone, role, data_json FROM btk_users WHERE role = 'vendor' FOR UPDATE")->fetchAll();
+                foreach ($vendorUsers as $vu) {
+                    $vuData = json_decode($vu['data_json'], true);
+                    if (!is_array($vuData)) {
+                        $vuData = [];
+                    }
+                    $vuSid = trim((string)($vuData['store_id'] ?? ''));
+                    $vuPhone = normalizePhone($vu['phone'] ?? $vuData['phone'] ?? '');
+                    if ($vuSid === $resolvedStoreId || ($hintPhone !== '' && $vuPhone === $hintPhone)) {
+                        $resolvedOwnerUserId = (string)$vu['id'];
+                        break;
+                    }
+                }
+            }
+
+            // Fallback: resolve store_id from vendor user row if only user_id was provided
+            if ($resolvedStoreId === '' && $resolvedOwnerUserId !== '') {
+                $stmtU = $pdo->prepare("SELECT id, role, data_json FROM btk_users WHERE id = :uid LIMIT 1 FOR UPDATE");
+                $stmtU->execute([':uid' => $resolvedOwnerUserId]);
+                $uRow = $stmtU->fetch();
+                if ($uRow) {
+                    $uData = json_decode($uRow['data_json'], true);
+                    if (is_array($uData) && !empty($uData['store_id'])) {
+                        $resolvedStoreId = trim((string)$uData['store_id']);
+                    }
+                }
+            }
+
+            // Guard against deleting any admin / super_admin account
+            $deletedUserId = null;
+            if ($resolvedOwnerUserId !== '') {
+                $stmtOwner = $pdo->prepare("SELECT id, role FROM btk_users WHERE id = :uid LIMIT 1 FOR UPDATE");
+                $stmtOwner->execute([':uid' => $resolvedOwnerUserId]);
+                $ownerRow = $stmtOwner->fetch();
+                if ($ownerRow) {
+                    $ownerRole = strtolower((string)($ownerRow['role'] ?? ''));
+                    if (in_array($ownerRole, ['super_admin', 'admin'], true) || (string)$ownerRow['id'] === $callerAdminId) {
+                        $pdo->rollBack();
+                        sendJsonError(403, 'Access denied: Super Admin and Administrator accounts cannot be deleted', 'CANNOT_DELETE_ADMIN');
+                    }
+                    if ($deleteOwnerUser) {
+                        $stmtDelUser = $pdo->prepare("DELETE FROM btk_users WHERE id = :uid");
+                        $stmtDelUser->execute([':uid' => $resolvedOwnerUserId]);
+                        if ($stmtDelUser->rowCount() > 0) {
+                            $deletedUserId = $resolvedOwnerUserId;
+                        }
+                    }
+                }
+            }
+
+            $deletedProductsCount = 0;
+            $deletedStore = false;
+            if ($resolvedStoreId !== '') {
+                $stmtDelProds = $pdo->prepare("DELETE FROM btk_products WHERE vendor_id = :sid");
+                $stmtDelProds->execute([':sid' => $resolvedStoreId]);
+                $deletedProductsCount = $stmtDelProds->rowCount();
+
+                $stmtDelTel = $pdo->prepare("DELETE FROM btk_rider_telemetry WHERE id = :sid");
+                $stmtDelTel->execute([':sid' => $resolvedStoreId]);
+
+                // Reassign any riders dedicated to this deleted store back to platform pool ('ALL')
+                $stmtAssignedRiders = $pdo->prepare("SELECT id, data_json FROM btk_users WHERE role = 'rider' AND assigned_store_id = :sid FOR UPDATE");
+                $stmtAssignedRiders->execute([':sid' => $resolvedStoreId]);
+                foreach ($stmtAssignedRiders->fetchAll() as $rr) {
+                    $rData = json_decode($rr['data_json'], true);
+                    if (!is_array($rData)) {
+                        $rData = [];
+                    }
+                    $rData['assigned_store_id'] = 'ALL';
+                    $rData['assigned_store_name'] = 'All Vendors';
+                    $rData['updated_at'] = gmdate('c');
+                    $pdo->prepare("UPDATE btk_users SET assigned_store_id = 'ALL', data_json = :dj WHERE id = :id")
+                        ->execute([
+                            ':dj' => json_encode($rData, JSON_UNESCAPED_UNICODE),
+                            ':id' => (string)$rr['id'],
+                        ]);
+                }
+
+                $stmtDelStore = $pdo->prepare("DELETE FROM btk_stores WHERE id = :sid");
+                $stmtDelStore->execute([':sid' => $resolvedStoreId]);
+                $deletedStore = $stmtDelStore->rowCount() > 0;
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        echo json_encode([
+            'ok' => true,
+            'deleted_store_id' => $resolvedStoreId !== '' ? $resolvedStoreId : null,
+            'store_deleted' => $deletedStore,
+            'deleted_user_id' => $deletedUserId,
+            'deleted_products_count' => $deletedProductsCount,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: ADMIN DELETE RIDER / USER (Super Admin Only — Blocks Admin Deletion)
+    // ----------------------------------------------------
+    if ($action === 'admin_delete_rider' || $action === 'admin_delete_user') {
+        $adminClaims = requireAdminAuth($pdo);
+        $callerAdminId = (string)($adminClaims['user_id'] ?? '');
+        $targetUserId = trim((string)($body['user_id'] ?? $body['rider_id'] ?? $body['id'] ?? $_GET['user_id'] ?? $_GET['id'] ?? ''));
+
+        if ($targetUserId === '') {
+            sendJsonError(400, 'Missing user_id or rider_id', 'MISSING_FIELDS');
+        }
+        if ($targetUserId === $callerAdminId) {
+            sendJsonError(403, 'Access denied: Cannot delete the currently authenticated Super Admin account', 'CANNOT_DELETE_ADMIN');
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $stmtU = $pdo->prepare("SELECT id, role, data_json FROM btk_users WHERE id = :id LIMIT 1 FOR UPDATE");
+            $stmtU->execute([':id' => $targetUserId]);
+            $uRow = $stmtU->fetch();
+            if (!$uRow) {
+                $pdo->rollBack();
+                sendJsonError(404, 'User account not found', 'USER_NOT_FOUND');
+            }
+
+            $targetRole = strtolower((string)($uRow['role'] ?? ''));
+            if (in_array($targetRole, ['super_admin', 'admin'], true)) {
+                $pdo->rollBack();
+                sendJsonError(403, 'Access denied: Super Admin and Administrator accounts cannot be deleted', 'CANNOT_DELETE_ADMIN');
+            }
+            if ($action === 'admin_delete_rider' && $targetRole !== 'rider') {
+                $pdo->rollBack();
+                sendJsonError(400, 'Target account is not a rider', 'NOT_A_RIDER');
+            }
+
+            $uData = json_decode($uRow['data_json'], true);
+            if (!is_array($uData)) {
+                $uData = [];
+            }
+
+            $deletedStoreId = null;
+            $deletedProductsCount = 0;
+            if ($targetRole === 'vendor') {
+                $linkedStoreId = trim((string)($uData['store_id'] ?? ''));
+                if ($linkedStoreId !== '') {
+                    $stmtDelProds = $pdo->prepare("DELETE FROM btk_products WHERE vendor_id = :sid");
+                    $stmtDelProds->execute([':sid' => $linkedStoreId]);
+                    $deletedProductsCount = $stmtDelProds->rowCount();
+
+                    $pdo->prepare("DELETE FROM btk_rider_telemetry WHERE id = :sid")->execute([':sid' => $linkedStoreId]);
+                    $pdo->prepare("DELETE FROM btk_stores WHERE id = :sid")->execute([':sid' => $linkedStoreId]);
+                    $deletedStoreId = $linkedStoreId;
+                }
+            }
+
+            $pdo->prepare("DELETE FROM btk_rider_telemetry WHERE id = :uid")->execute([':uid' => $targetUserId]);
+            $pdo->prepare("DELETE FROM btk_users WHERE id = :uid")->execute([':uid' => $targetUserId]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        echo json_encode([
+            'ok' => true,
+            'deleted_user_id' => $targetUserId,
+            'role' => $targetRole,
+            'deleted_store_id' => $deletedStoreId,
+            'deleted_products_count' => $deletedProductsCount,
+        ]);
+        exit;
+    }
+
+    // ----------------------------------------------------
+    // ACTION: SEED (Demo Business Entity Seeding Permanently Disabled in Production)
     // ----------------------------------------------------
     if ($action === 'seed') {
         $adminClaims = requireAdminAuth($pdo);
-        $stores = $body['stores'] ?? [];
-        $products = $body['products'] ?? [];
-        $orders = $body['orders'] ?? [];
 
-        $pdo->beginTransaction();
-
-        if (is_array($stores)) {
-            $stmtStore = $pdo->prepare("
-                INSERT IGNORE INTO btk_stores (id, sort_order, data_json)
-                VALUES (:id, :sort_order, :data_json)
-            ");
-            foreach ($stores as $idx => $s) {
-                if (!empty($s['id'])) {
-                    $stmtStore->execute([
-                        ':id' => (string)$s['id'],
-                        ':sort_order' => (int)$idx,
-                        ':data_json' => json_encode($s, JSON_UNESCAPED_UNICODE),
-                    ]);
-                }
-            }
+        // Production safety lock: NEVER allow seeding fake demo stores, riders, products, orders, or promotions
+        $hasBlockedEntities = !empty($body['stores'])
+            || !empty($body['products'])
+            || !empty($body['orders'])
+            || !empty($body['users'])
+            || !empty($body['riders'])
+            || !empty($body['promotions']);
+        if ($hasBlockedEntities) {
+            sendJsonError(
+                403,
+                'Demo seeding of stores, riders, products, orders, and promotions is permanently disabled.',
+                'DEMO_SEEDING_DISABLED'
+            );
         }
 
-        if (is_array($products)) {
-            $stmtProd = $pdo->prepare("
-                INSERT IGNORE INTO btk_products (id, vendor_id, data_json)
-                VALUES (:id, :vendor_id, :data_json)
-            ");
-            foreach ($products as $p) {
-                if (!empty($p['id'])) {
-                    $stmtProd->execute([
-                        ':id' => (string)$p['id'],
-                        ':vendor_id' => (string)($p['vendor_id'] ?? 'store-1'),
-                        ':data_json' => json_encode($p, JSON_UNESCAPED_UNICODE),
-                    ]);
-                }
-            }
-        }
-
-        if (is_array($orders)) {
-            $stmtOrd = $pdo->prepare("
-                INSERT IGNORE INTO btk_orders (id, order_number, vendor_id, status, data_json)
-                VALUES (:id, :order_number, :vendor_id, :status, :data_json)
-            ");
-            foreach ($orders as $o) {
-                if (!empty($o['id'])) {
-                    $stmtOrd->execute([
-                        ':id' => (string)$o['id'],
-                        ':order_number' => (int)($o['order_number'] ?? 1000),
-                        ':vendor_id' => (string)($o['vendor_id'] ?? 'store-1'),
-                        ':status' => (string)($o['status'] ?? 'placed'),
-                        ':data_json' => json_encode($o, JSON_UNESCAPED_UNICODE),
-                    ]);
-                }
-            }
-        }
-
+        // Only allow structural marketplace category bootstrap if btk_categories is currently empty
         $categories = $body['categories'] ?? [];
-        if (is_array($categories)) {
-            $stmtCat = $pdo->prepare("
-                INSERT IGNORE INTO btk_categories (id, display_order, is_enabled, data_json)
-                VALUES (:id, :display_order, :is_enabled, :data_json)
-            ");
-            foreach ($categories as $idx => $c) {
-                if (!empty($c['id'])) {
-                    $stmtCat->execute([
-                        ':id' => (string)$c['id'],
-                        ':display_order' => (int)($c['display_order'] ?? $c['displayOrder'] ?? $idx),
-                        ':is_enabled' => !isset($c['is_enabled']) || (bool)$c['is_enabled'] ? 1 : 0,
-                        ':data_json' => json_encode($c, JSON_UNESCAPED_UNICODE),
-                    ]);
+        $insertedCategories = 0;
+        if (is_array($categories) && !empty($categories)) {
+            $existingCatCount = (int)$pdo->query("SELECT COUNT(*) FROM btk_categories")->fetchColumn();
+            if ($existingCatCount === 0) {
+                $pdo->beginTransaction();
+                $stmtCat = $pdo->prepare("
+                    INSERT IGNORE INTO btk_categories (id, display_order, is_enabled, data_json)
+                    VALUES (:id, :display_order, :is_enabled, :data_json)
+                ");
+                foreach ($categories as $idx => $c) {
+                    if (is_array($c) && !empty($c['id']) && !empty($c['name'])) {
+                        $stmtCat->execute([
+                            ':id' => (string)$c['id'],
+                            ':display_order' => (int)($c['display_order'] ?? $c['displayOrder'] ?? $idx),
+                            ':is_enabled' => !isset($c['is_enabled']) || (bool)$c['is_enabled'] ? 1 : 0,
+                            ':data_json' => json_encode($c, JSON_UNESCAPED_UNICODE),
+                        ]);
+                        $insertedCategories += $stmtCat->rowCount();
+                    }
                 }
+                $pdo->commit();
             }
         }
 
-        $promotions = $body['promotions'] ?? [];
-        if (is_array($promotions)) {
-            $stmtProm = $pdo->prepare("
-                INSERT IGNORE INTO btk_promotions (id, is_active, data_json)
-                VALUES (:id, :is_active, :data_json)
-            ");
-            foreach ($promotions as $p) {
-                if (!empty($p['id'])) {
-                    $stmtProm->execute([
-                        ':id' => (string)$p['id'],
-                        ':is_active' => !isset($p['is_active']) || (bool)$p['is_active'] ? 1 : 0,
-                        ':data_json' => json_encode($p, JSON_UNESCAPED_UNICODE),
-                    ]);
-                }
-            }
-        }
-
-        $pdo->commit();
-        echo json_encode(['ok' => true, 'message' => 'Seed completed']);
+        echo json_encode([
+            'ok' => true,
+            'message' => 'Category bootstrap check completed (demo entity seeding disabled)',
+            'inserted_categories' => $insertedCategories,
+        ]);
         exit;
     }
 

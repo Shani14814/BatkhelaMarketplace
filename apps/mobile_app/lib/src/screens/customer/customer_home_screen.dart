@@ -385,15 +385,15 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 // Brand Logo & Tagline
-                Row(
+                const Row(
                   children: [
-                    const ParsalpandaBrandLogo.mark(
+                    ParsalpandaBrandLogo.mark(
                       size: 44,
                       borderRadius: 13,
                       showShadow: true,
                     ),
-                    const SizedBox(width: 10),
-                      const Column(
+                    SizedBox(width: 10),
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -895,10 +895,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 itemCount: popularProducts.take(10).length,
                 itemBuilder: (context, index) {
                   final product = popularProducts[index];
-                  final store = CustomerDemoData.stores.firstWhere(
-                    (s) => s.id == product.vendorId,
-                    orElse: () => CustomerDemoData.stores.first,
-                  );
+                  final store = CustomerDemoData.findStoreForProduct(product);
+                  if (store == null) return const SizedBox.shrink();
                   final effectivePrice = product.discountPrice ?? product.price;
 
                   return Container(
@@ -1230,10 +1228,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             const SizedBox(height: 10),
 
             ...popularProducts.take(14).map((product) {
-              final store = CustomerDemoData.stores.firstWhere(
-                (s) => s.id == product.vendorId,
-                orElse: () => CustomerDemoData.stores.first,
-              );
+              final store = CustomerDemoData.findStoreForProduct(product);
+              if (store == null) return const SizedBox.shrink();
 
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -1529,10 +1525,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       ...matchingProducts.map((p) {
-                        final store = CustomerDemoData.stores.firstWhere(
-                          (s) => s.id == p.vendorId,
-                          orElse: () => CustomerDemoData.stores.first,
-                        );
+                        final store = CustomerDemoData.findStoreForProduct(p);
+                        if (store == null) return const SizedBox.shrink();
                         return Padding(
                           padding: const EdgeInsets.only(bottom: AppSpacing.md),
                           child: ProductCatalogCard(
@@ -1650,7 +1644,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                   final order = orders[index];
                   final isVendorSelf = order.deliveryAssignmentType == 'vendor_self';
                   final courierName = order.assignedRiderName ??
-                      (isVendorSelf ? 'Vendor Self-Delivery' : 'Kamran Khan (Batkhela Rider)');
+                      (isVendorSelf ? 'Vendor Self-Delivery' : 'Parsalpanda Rider');
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: AppSpacing.md),

@@ -36,40 +36,11 @@ class LiveSyncController extends ChangeNotifier {
       final roleBeforeFetch = AuthService.instance.currentRole;
       final isCustomerQuery =
           !AuthService.instance.isAuthenticated || roleBeforeFetch == UserRole.customer;
-      var state = await HostingerApiClient.instance.fetchState(
+      final state = await HostingerApiClient.instance.fetchState(
         customerLat: isCustomerQuery ? CustomerDemoData.activeCustomerLat : null,
         customerLng: isCustomerQuery ? CustomerDemoData.activeCustomerLng : null,
       );
       if (state == null) return;
-
-      final isSeeded = state['seeded'] == true;
-      final currentUserRole = AuthService.instance.currentRole;
-      if (!isSeeded &&
-          (currentUserRole == UserRole.admin || currentUserRole == UserRole.superAdmin)) {
-        // Seed initial 16 Batkhela stores, products, and orders into MySQL (Admin only)
-        final storesPayload = <Map<String, dynamic>>[];
-        final productsPayload = <Map<String, dynamic>>[];
-
-        for (var i = 0; i < CustomerDemoData.stores.length; i++) {
-          final s = CustomerDemoData.stores[i];
-          storesPayload.add(s.toJson(sortOrder: i));
-          for (final p in s.products) {
-            productsPayload.add(p.toJson());
-          }
-        }
-
-        final ordersPayload = VendorDemoController.instance.orders
-            .map((o) => o.toJson())
-            .toList();
-
-        await HostingerApiClient.instance.seedInitialData(
-          stores: storesPayload,
-          products: productsPayload,
-          orders: ordersPayload,
-        );
-        state = await HostingerApiClient.instance.fetchState();
-        if (state == null) return;
-      }
 
       // Poll server profile status when pending approval or inactive so Admin approvals auto-transition
       var currentProfile = AuthService.instance.currentProfile;
@@ -168,42 +139,42 @@ class LiveSyncController extends ChangeNotifier {
           updatedStores.add(DemoStore.fromJson(map, storeProds));
         }
 
-        if (updatedStores.isNotEmpty || nearbyFiltered || isRealAccount) {
-          CustomerDemoData.stores
-            ..clear()
-            ..addAll(updatedStores);
+        // Strictly reflect live MySQL stores (never retain fake/demo stores when server returns empty)
+        CustomerDemoData.stores
+          ..clear()
+          ..addAll(updatedStores);
 
-          // Update active vendor store & products
-          final vCtrl = VendorDemoController.instance;
-          final activeIdx = CustomerDemoData.stores.indexWhere((s) => s.id == vCtrl.activeStoreId);
-          if (activeIdx != -1) {
-            final activeStore = CustomerDemoData.stores[activeIdx];
-            vCtrl.store.name = activeStore.name;
-            vCtrl.store.category = activeStore.categoryName;
-            vCtrl.store.phone = activeStore.phone;
-            vCtrl.store.address = activeStore.address;
-            vCtrl.store.operatingHours = activeStore.operatingHours;
-            vCtrl.store.ownerName = activeStore.ownerName;
-            vCtrl.store.logoUrl = activeStore.logoUrl ?? activeStore.imageUrl;
-            vCtrl.store.bannerUrl = activeStore.imageUrl;
-            vCtrl.store.lat = activeStore.lat;
-            vCtrl.store.lng = activeStore.lng;
-            vCtrl.store.deliveryRadiusKm = activeStore.deliveryRadiusKm;
-            vCtrl.store.isOpen = activeStore.isOpen;
-            vCtrl.products
-              ..clear()
-              ..addAll(activeStore.products);
-          }
+        // Update active vendor store & products strictly from live server payload
+        final vCtrl = VendorDemoController.instance;
+        final activeIdx = CustomerDemoData.stores.indexWhere((s) => s.id == vCtrl.activeStoreId);
+        if (activeIdx != -1) {
+          final activeStore = CustomerDemoData.stores[activeIdx];
+          vCtrl.store.name = activeStore.name;
+          vCtrl.store.category = activeStore.categoryName;
+          vCtrl.store.phone = activeStore.phone;
+          vCtrl.store.address = activeStore.address;
+          vCtrl.store.operatingHours = activeStore.operatingHours;
+          vCtrl.store.ownerName = activeStore.ownerName;
+          vCtrl.store.logoUrl = activeStore.logoUrl ?? activeStore.imageUrl;
+          vCtrl.store.bannerUrl = activeStore.imageUrl;
+          vCtrl.store.lat = activeStore.lat;
+          vCtrl.store.lng = activeStore.lng;
+          vCtrl.store.deliveryRadiusKm = activeStore.deliveryRadiusKm;
+          vCtrl.store.isOpen = activeStore.isOpen;
+          vCtrl.products
+            ..clear()
+            ..addAll(activeStore.products);
+        } else if (isRealAccount && activeProfile.role == UserRole.vendor) {
+          vCtrl.products.clear();
         }
       }
 
       // Sync real approved riders for Vendors so they can assign registered riders
       final rawRiders = state['riders'];
       if (rawRiders is List &&
-          isRealAccount &&
-          (activeProfile.role == UserRole.vendor ||
-              activeProfile.role == UserRole.admin ||
-              activeProfile.role == UserRole.superAdmin)) {
+          (activeProfile?.role == UserRole.vendor ||
+              activeProfile?.role == UserRole.admin ||
+              activeProfile?.role == UserRole.superAdmin)) {
         VendorDemoController.instance.applySyncedRiders(rawRiders);
       }
 
@@ -218,7 +189,7 @@ class LiveSyncController extends ChangeNotifier {
         }
       }
 
-      // 4. Parse Live Orders (role-filtered by backend; never retain stale demo orders for real accounts)
+      // 4. Parse Live Orders (role-filtered by backend; strictly replace local lists, even when empty)
       final rawOrders = state['orders'];
       if (rawOrders is List) {
         final liveOrders = <MarketplaceOrder>[];
@@ -229,95 +200,89 @@ class LiveSyncController extends ChangeNotifier {
           liveOrders.add(MarketplaceOrder.fromJson(map));
         }
 
-        if (isRealAccount || liveOrders.isNotEmpty) {
-          VendorDemoController.instance.orders
-            ..clear()
-            ..addAll(liveOrders);
+        VendorDemoController.instance.orders
+          ..clear()
+          ..addAll(liveOrders);
 
-          CustomerDemoData.demoOrders
-            ..clear()
-            ..addAll(liveOrders);
+        CustomerDemoData.demoOrders
+          ..clear()
+          ..addAll(liveOrders);
 
-          // Sync new & completed orders to Rider assignments
-          final rCtrl = RiderDemoController.instance;
-          if (isRealAccount && activeProfile.role == UserRole.rider) {
-            rCtrl.assignments.removeWhere(
-              (a) => !liveOrders.any((o) => o.id == a.orderId) &&
-                  (a.orderId.startsWith('ORD-') || a.orderId.startsWith('ord-')),
+        // Sync new & completed orders strictly to Rider assignments (remove any stale/deleted entries)
+        final rCtrl = RiderDemoController.instance;
+        final liveOrderIds = liveOrders.map((o) => o.id).toSet();
+        rCtrl.assignments.removeWhere((a) => !liveOrderIds.contains(a.orderId));
+        for (final ord in liveOrders) {
+          if (ord.riderLat != null && ord.riderLng != null) {
+            rCtrl.liveRiderLat = ord.riderLat!;
+            rCtrl.liveRiderLng = ord.riderLng!;
+          }
+          final isDirectlyAssignedToMe = isRealAccount &&
+              activeProfile.role == UserRole.rider &&
+              ord.assignedRiderId != null &&
+              ord.assignedRiderId == activeProfile.id;
+          final mappedStage = ord.status == OrderStatus.delivered
+              ? DeliveryStage.delivered
+              : (ord.status == OrderStatus.outForDelivery
+                  ? DeliveryStage.onTheWay
+                  : (isDirectlyAssignedToMe
+                      ? DeliveryStage.accepted
+                      : DeliveryStage.offered));
+
+          final existingIdx = rCtrl.assignments.indexWhere((a) => a.orderId == ord.id);
+          if (existingIdx != -1) {
+            if (ord.status == OrderStatus.delivered) {
+              rCtrl.assignments[existingIdx].stage = DeliveryStage.delivered;
+            } else if (ord.status == OrderStatus.outForDelivery &&
+                rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
+              rCtrl.assignments[existingIdx].stage = DeliveryStage.onTheWay;
+            } else if (isDirectlyAssignedToMe &&
+                rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
+              rCtrl.assignments[existingIdx].stage = DeliveryStage.accepted;
+            }
+          } else if (ord.status == OrderStatus.placed ||
+              ord.status == OrderStatus.accepted ||
+              ord.status == OrderStatus.preparing ||
+              ord.status == OrderStatus.readyForPickup ||
+              ord.status == OrderStatus.outForDelivery ||
+              (ord.status == OrderStatus.delivered &&
+                  isRealAccount &&
+                  ord.assignedRiderId == activeProfile.id)) {
+            DemoStore? storeObj;
+            for (final s in CustomerDemoData.stores) {
+              if (s.id == ord.vendorId) {
+                storeObj = s;
+                break;
+              }
+            }
+            storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
+            rCtrl.assignments.insert(
+              ord.status == OrderStatus.delivered ? rCtrl.assignments.length : 0,
+              RiderDeliveryAssignment(
+                id: 'DEL-${ord.orderNumber ?? ord.id}',
+                orderId: ord.id,
+                orderNumber: ord.orderNumber ?? 1000,
+                storeName: storeObj?.name ?? ord.storeName ?? 'Parsalpanda Store',
+                pickupAddress: storeObj?.address ?? ord.storeAddress ?? 'Main Bazaar',
+                customerArea: 'Delivery Zone',
+                customerAddress: ord.deliveryAddress,
+                customerLat: ord.deliveryLat,
+                customerLng: ord.deliveryLng,
+                customerNotes: ord.customerNotes,
+                itemNames: ord.items.isNotEmpty
+                    ? ord.items.map((i) => '${i.quantity}x ${i.productName}').toList()
+                    : ['Parsalpanda Order #${ord.orderNumber ?? ord.id}'],
+                cashToCollect: ord.totalAmount,
+                deliveryFeeEarnings: ord.deliveryFee > 0 ? ord.deliveryFee : 50.0,
+                distanceKm: ord.distanceKm ?? 2.2,
+                estimatedMinutes: 10,
+                stage: mappedStage,
+                createdAt: ord.createdAt,
+              ),
             );
           }
-          for (final ord in liveOrders) {
-            if (ord.riderLat != null && ord.riderLng != null) {
-              rCtrl.liveRiderLat = ord.riderLat!;
-              rCtrl.liveRiderLng = ord.riderLng!;
-            }
-            final isDirectlyAssignedToMe = isRealAccount &&
-                activeProfile.role == UserRole.rider &&
-                ord.assignedRiderId != null &&
-                ord.assignedRiderId == activeProfile.id;
-            final mappedStage = ord.status == OrderStatus.delivered
-                ? DeliveryStage.delivered
-                : (ord.status == OrderStatus.outForDelivery
-                    ? DeliveryStage.onTheWay
-                    : (isDirectlyAssignedToMe
-                        ? DeliveryStage.accepted
-                        : DeliveryStage.offered));
-
-            final existingIdx = rCtrl.assignments.indexWhere((a) => a.orderId == ord.id);
-            if (existingIdx != -1) {
-              if (ord.status == OrderStatus.delivered) {
-                rCtrl.assignments[existingIdx].stage = DeliveryStage.delivered;
-              } else if (ord.status == OrderStatus.outForDelivery &&
-                  rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
-                rCtrl.assignments[existingIdx].stage = DeliveryStage.onTheWay;
-              } else if (isDirectlyAssignedToMe &&
-                  rCtrl.assignments[existingIdx].stage == DeliveryStage.offered) {
-                rCtrl.assignments[existingIdx].stage = DeliveryStage.accepted;
-              }
-            } else if (ord.status == OrderStatus.placed ||
-                ord.status == OrderStatus.accepted ||
-                ord.status == OrderStatus.preparing ||
-                ord.status == OrderStatus.readyForPickup ||
-                ord.status == OrderStatus.outForDelivery ||
-                (ord.status == OrderStatus.delivered &&
-                    isRealAccount &&
-                    ord.assignedRiderId == activeProfile.id)) {
-              DemoStore? storeObj;
-              for (final s in CustomerDemoData.stores) {
-                if (s.id == ord.vendorId) {
-                  storeObj = s;
-                  break;
-                }
-              }
-              storeObj ??= CustomerDemoData.stores.isNotEmpty ? CustomerDemoData.stores.first : null;
-              rCtrl.assignments.insert(
-                ord.status == OrderStatus.delivered ? rCtrl.assignments.length : 0,
-                RiderDeliveryAssignment(
-                  id: 'DEL-${ord.orderNumber ?? ord.id}',
-                  orderId: ord.id,
-                  orderNumber: ord.orderNumber ?? 1000,
-                  storeName: storeObj?.name ?? 'Parsalpanda Store',
-                  pickupAddress: storeObj?.address ?? 'Main Bazaar',
-                  customerArea: 'Delivery Zone',
-                  customerAddress: ord.deliveryAddress,
-                  customerLat: ord.deliveryLat,
-                  customerLng: ord.deliveryLng,
-                  customerNotes: ord.customerNotes,
-                  itemNames: ord.items.isNotEmpty
-                      ? ord.items.map((i) => '${i.quantity}x ${i.productName}').toList()
-                      : ['Parsalpanda Order #${ord.orderNumber ?? ord.id}'],
-                  cashToCollect: ord.totalAmount,
-                  deliveryFeeEarnings: ord.deliveryFee > 0 ? ord.deliveryFee : 50.0,
-                  distanceKm: ord.distanceKm ?? 2.2,
-                  estimatedMinutes: 10,
-                  stage: mappedStage,
-                  createdAt: ord.createdAt,
-                ),
-              );
-            }
-          }
-          rCtrl.notifyListeners();
         }
+        rCtrl.notifyListeners();
       }
 
       VendorDemoController.instance.notifyListeners();

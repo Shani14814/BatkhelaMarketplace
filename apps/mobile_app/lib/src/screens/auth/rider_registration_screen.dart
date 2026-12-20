@@ -130,7 +130,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
       }
     } catch (_) {}
 
-    AuthService.instance.updateCurrentProfile(
+    await AuthService.instance.updateCurrentProfile(
       UserProfile(
         id: savedUserMap?['id']?.toString() ??
             'rider-${_phoneCtrl.text.replaceAll(RegExp(r'\D'), '')}',

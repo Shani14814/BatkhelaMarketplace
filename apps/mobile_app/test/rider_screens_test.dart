@@ -16,8 +16,13 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  setUp(() {
+    RiderDemoController.instance.seedDemoFixturesForTesting();
+  });
+
   tearDown(() async {
     await MarketplaceDataService.instance.riderLocationTracker.stopTracking();
+    RiderDemoController.instance.resetToEmpty();
   });
 
   Widget buildTestableWidget(Widget child) {
@@ -84,7 +89,7 @@ void main() {
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       expect(find.text('Rider Profile & Hub'), findsOneWidget);
-      expect(find.text('Kamran Khan'), findsOneWidget);
+      expect(find.text('Test Rider One'), findsOneWidget);
       expect(find.text('Vehicle & Registration'), findsOneWidget);
 
       // 4. Switch back to Radar Tab
@@ -198,7 +203,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Rider Profile & Hub'), findsOneWidget);
-      expect(find.text('Kamran Khan'), findsOneWidget);
+      expect(find.text('Test Rider One'), findsOneWidget);
       expect(find.text('Batkhela Registered Delivery Partner'), findsOneWidget);
       expect(find.text('Vehicle & Registration'), findsOneWidget);
       expect(find.text('Delivery Rating & Reliability'), findsOneWidget);

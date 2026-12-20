@@ -18,7 +18,38 @@ void main() {
   }
 
   group('Super Admin Web Governance Control Center Tests', () {
+    testWidgets('Starts with ZERO hardcoded fake vendors, riders, or promotions and shows v2.6 badge', (tester) async {
+      AdminDemoController.instance.resetToEmpty();
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(buildTestableWidget(const AdminDashboardScreen()));
+      await tester.pumpAndSettle();
+
+      expect(AdminDemoController.instance.vendors, isEmpty);
+      expect(AdminDemoController.instance.riders, isEmpty);
+      expect(AdminDemoController.instance.promotions, isEmpty);
+      expect(find.text('Parsalpanda Admin • v2.6'), findsOneWidget);
+      expect(find.text('Malakand Bakers & Sweets'), findsNothing);
+      expect(find.text('Batkhela Central Pharmacy'), findsNothing);
+      expect(find.text('Kamran Khan'), findsNothing);
+
+      // Empty-state cards on Vendors and Riders tabs
+      await tester.tap(find.text('Vendors'));
+      await tester.pumpAndSettle();
+      expect(find.text('No stores registered yet'), findsOneWidget);
+
+      await tester.tap(find.text('Riders'));
+      await tester.pumpAndSettle();
+      expect(find.text('No riders registered yet'), findsOneWidget);
+    });
+
     testWidgets('Overview renders governance KPIs and excludes Customers and Orders tabs', (tester) async {
+      AdminDemoController.instance.seedDemoFixturesForTesting();
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -51,6 +82,7 @@ void main() {
     });
 
     testWidgets('Sidebar navigation switches across all 8 governance domains', (tester) async {
+      AdminDemoController.instance.seedDemoFixturesForTesting();
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -89,7 +121,7 @@ void main() {
       await tester.tap(find.text('Promotions'));
       await tester.pumpAndSettle();
       expect(find.text('Banner Campaigns & Store Boosts'), findsOneWidget);
-      expect(find.text('Batkhela Grand BBQ Festival'), findsOneWidget);
+      expect(find.text('Test Launch Campaign'), findsOneWidget);
 
       // 6. Cities / Zones Tab
       await tester.tap(find.text('Cities / Zones'));
@@ -111,6 +143,7 @@ void main() {
     });
 
     testWidgets('Vendor approval, suspension, reactivation, and commission update work', (tester) async {
+      AdminDemoController.instance.seedDemoFixturesForTesting();
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -156,9 +189,22 @@ void main() {
       await tester.tap(find.text('Update Commission'));
       await tester.pumpAndSettle();
       expect(find.text('12.5% Commission'), findsWidgets);
+
+      // Verify Delete button opens confirmation dialog and removes vendor
+      final beforeCount = AdminDemoController.instance.vendors.length;
+      final deleteBtn = find.text('Delete').first;
+      await tester.ensureVisible(deleteBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete Vendor Store?'), findsOneWidget);
+      await tester.tap(find.text('Delete Permanently'));
+      await tester.pumpAndSettle();
+      expect(AdminDemoController.instance.vendors.length, beforeCount - 1);
     });
 
     testWidgets('Rider application approval workflow updates status', (tester) async {
+      AdminDemoController.instance.seedDemoFixturesForTesting();
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -183,6 +229,18 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('Active Partner'), findsWidgets);
+
+      // Verify Rider Delete button opens confirmation dialog and removes rider
+      final beforeRiders = AdminDemoController.instance.riders.length;
+      final deleteRiderBtn = find.text('Delete').first;
+      await tester.ensureVisible(deleteRiderBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteRiderBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete Rider Account?'), findsOneWidget);
+      await tester.tap(find.text('Delete Permanently'));
+      await tester.pumpAndSettle();
+      expect(AdminDemoController.instance.riders.length, beforeRiders - 1);
     });
 
     testWidgets('Category management supports toggling and Add Category dialog', (tester) async {
@@ -217,6 +275,7 @@ void main() {
     });
 
     testWidgets('Homepage sections and Promotions toggle visibility in state', (tester) async {
+      AdminDemoController.instance.seedDemoFixturesForTesting();
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {

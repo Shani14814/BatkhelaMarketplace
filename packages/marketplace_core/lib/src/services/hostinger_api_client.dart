@@ -1508,4 +1508,24 @@ class HostingerApiClient {
   /// Delete a promotion campaign from MySQL (Admin Only)
   Future<bool> deletePromotion(String promotionId) =>
       _postAdminAction('admin_delete_promotion', {'id': promotionId});
+
+  /// Permanently delete a vendor store (and optionally its owner user + products) from MySQL (Super Admin Only)
+  Future<bool> deleteStore({
+    String? storeId,
+    String? userId,
+    bool deleteOwnerUser = true,
+  }) =>
+      _postAdminAction('admin_delete_store', {
+        if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
+        if (userId != null && userId.isNotEmpty) 'user_id': userId,
+        'delete_owner_user': deleteOwnerUser,
+      });
+
+  /// Permanently delete a rider account from MySQL (Super Admin Only)
+  Future<bool> deleteRider(String riderId) =>
+      _postAdminAction('admin_delete_rider', {'rider_id': riderId, 'id': riderId});
+
+  /// Permanently delete a non-admin user account from MySQL (Super Admin Only)
+  Future<bool> deleteUser(String userId) =>
+      _postAdminAction('admin_delete_user', {'user_id': userId, 'id': userId});
 }

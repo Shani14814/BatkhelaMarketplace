@@ -124,18 +124,18 @@ class RiderProfile {
     required this.vehicleModel,
     this.vehicleType = 'Motorcycle (125cc)',
     required this.licenseNumber,
-    this.plateNumber = 'BK-M-2024-88',
+    this.plateNumber = '',
     required this.cnic,
     this.preferredZone = 'All Batkhela Zones',
-    this.rating = 4.9,
-    this.completedDeliveriesCount = 280,
-    this.isVerified = true,
-    this.applicationStatus = 'approved',
+    this.rating = 5.0,
+    this.completedDeliveriesCount = 0,
+    this.isVerified = false,
+    this.applicationStatus = 'pending',
     DateTime? appliedAt,
-  }) : appliedAt = appliedAt ?? DateTime.now().subtract(const Duration(days: 60));
+  }) : appliedAt = appliedAt ?? DateTime.now();
 }
 
-/// Centralized In-Memory Rider State Controller
+/// Centralized Rider State Controller (STRICTLY EMPTY until synced from MySQL)
 class RiderDemoController extends ChangeNotifier {
   static final RiderDemoController instance = RiderDemoController._();
   RiderDemoController._();
@@ -145,18 +145,18 @@ class RiderDemoController extends ChangeNotifier {
   double liveRiderLng = 71.9735;
 
   final RiderProfile profile = RiderProfile(
-    name: 'Kamran Khan',
-    phone: '+92 344 1122334',
-    vehicleModel: 'Honda CG 125 (Khyber Red)',
+    name: 'Parsalpanda Rider',
+    phone: '',
+    vehicleModel: '',
     vehicleType: 'Motorcycle (125cc)',
-    licenseNumber: 'BK-M-2024-88',
-    plateNumber: 'BK-M-2024-88',
-    cnic: '15402-1234567-1',
-    preferredZone: 'Main Bazaar & Hospital Road',
-    rating: 4.9,
-    completedDeliveriesCount: 284,
-    isVerified: true,
-    applicationStatus: 'approved',
+    licenseNumber: '',
+    plateNumber: '',
+    cnic: '',
+    preferredZone: 'All Batkhela Zones',
+    rating: 5.0,
+    completedDeliveriesCount: 0,
+    isVerified: false,
+    applicationStatus: 'pending',
   );
 
   bool get isCurrentRiderVerified => profile.isVerified;
@@ -255,143 +255,103 @@ class RiderDemoController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Delivery assignments list
-  final List<RiderDeliveryAssignment> assignments = [
-    // 1. Active In-Progress Delivery
-    RiderDeliveryAssignment(
-      id: 'DEL-1042',
-      orderId: 'ORD-501',
-      orderNumber: 1042,
-      storeName: 'Khyber Shinwari Tikka & Karahi',
-      pickupAddress: 'Main GT Road, Near Bypass Chowk, Batkhela',
-      customerArea: 'Main Bazaar Road',
-      customerAddress: 'Main Bazaar Road, Near GPO, Batkhela',
-      customerNotes: 'Please call upon reaching near GPO, shop 2nd floor.',
-      itemNames: [
-        'Shinwari Mutton Karahi (Full KG)',
-        '4x Kandahari Roghani Naan',
-      ],
-      cashToCollect: 2280.0,
-      deliveryFeeEarnings: 150.0,
-      tipEarnings: 50.0,
-      distanceKm: 2.4,
-      estimatedMinutes: 8,
-      stage: DeliveryStage.onTheWay,
-      createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
-    ),
+  // Delivery assignments list (STRICTLY EMPTY until synced from MySQL)
+  final List<RiderDeliveryAssignment> assignments = [];
 
-    // 2. New Assignment Offer 1
-    RiderDeliveryAssignment(
-      id: 'DEL-1043',
-      orderId: 'ORD-502',
-      orderNumber: 1043,
-      storeName: 'Swat Valley Super Mart',
-      pickupAddress: 'Bazaar Main Road, Batkhela',
-      customerArea: 'Civil Hospital Colony',
-      customerAddress: 'Civil Hospital Colony, House #14, Batkhela',
-      customerNotes: 'Deliver groceries to main gate.',
-      itemNames: [
-        'Nestle MilkPak 1L (Pack of 6)',
-        'Basmati Super Kernel Rice (5 KG)',
-      ],
-      cashToCollect: 1400.0,
-      deliveryFeeEarnings: 120.0,
-      tipEarnings: 0.0,
-      distanceKm: 1.8,
-      estimatedMinutes: 6,
-      stage: DeliveryStage.offered,
-      createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
-    ),
+  /// Resets rider state to empty (used on sign-out and tests)
+  void resetToEmpty() {
+    isOnline = true;
+    profile.name = 'Parsalpanda Rider';
+    profile.phone = '';
+    profile.vehicleModel = '';
+    profile.vehicleType = 'Motorcycle (125cc)';
+    profile.licenseNumber = '';
+    profile.plateNumber = '';
+    profile.cnic = '';
+    profile.preferredZone = 'All Batkhela Zones';
+    profile.rating = 5.0;
+    profile.completedDeliveriesCount = 0;
+    profile.isVerified = false;
+    profile.applicationStatus = 'pending';
+    assignments.clear();
+    notifyListeners();
+  }
 
-    // 3. New Assignment Offer 2
-    RiderDeliveryAssignment(
-      id: 'DEL-1046',
-      orderId: 'ORD-507',
-      orderNumber: 1046,
-      storeName: 'Batkhela BBQ House & Biryani',
-      pickupAddress: 'Main Bazaar Road, Near Clock Tower, Batkhela',
-      customerArea: 'Zafar Park Road',
-      customerAddress: 'Zafar Park Road, Opp. Park Gate, Batkhela',
-      customerNotes: 'Please carry change for 1000 note.',
-      itemNames: [
-        'Chicken Malai Boti Plate (8 Pcs)',
-        'Special Malakand Chicken Biryani (Double)',
-      ],
-      cashToCollect: 1110.0,
-      deliveryFeeEarnings: 110.0,
-      tipEarnings: 30.0,
-      distanceKm: 2.1,
-      estimatedMinutes: 7,
-      stage: DeliveryStage.offered,
-      createdAt: DateTime.now().subtract(const Duration(minutes: 1)),
-    ),
+  /// Isolated test-only fixture seeder — NEVER called in live production runtime.
+  @visibleForTesting
+  void seedDemoFixturesForTesting() {
+    isOnline = true;
+    profile.name = 'Test Rider One';
+    profile.phone = '+92 300 0000011';
+    profile.vehicleModel = 'Honda CG 125';
+    profile.vehicleType = 'Motorcycle (125cc)';
+    profile.licenseNumber = 'BK-T-101';
+    profile.plateNumber = 'BK-T-101';
+    profile.cnic = '15402-0000001-1';
+    profile.preferredZone = 'Main Bazaar & Hospital Road';
+    profile.rating = 4.9;
+    profile.completedDeliveriesCount = 12;
+    profile.isVerified = true;
+    profile.applicationStatus = 'approved';
 
-    // 4. Completed Trip 1
-    RiderDeliveryAssignment(
-      id: 'DEL-1038',
-      orderId: 'ORD-504',
-      orderNumber: 1038,
-      storeName: 'Batkhela Central Pharmacy',
-      pickupAddress: 'Hospital Road, Batkhela',
-      customerArea: 'Zafar Park Road',
-      customerAddress: 'Zafar Park Road, Batkhela',
-      itemNames: [
-        'Panadol Extra Tablets (Box of 20)',
-        'First Aid Emergency Care Kit',
-      ],
-      cashToCollect: 910.0,
-      deliveryFeeEarnings: 100.0,
-      tipEarnings: 30.0,
-      distanceKm: 3.1,
-      estimatedMinutes: 10,
-      stage: DeliveryStage.delivered,
-      createdAt: DateTime.now().subtract(const Duration(hours: 1, minutes: 20)),
-    ),
-
-    // 5. Completed Trip 2
-    RiderDeliveryAssignment(
-      id: 'DEL-1035',
-      orderId: 'ORD-505',
-      orderNumber: 1035,
-      storeName: 'Malakand Sweets & Bakers',
-      pickupAddress: 'Thana Road, Batkhela',
-      customerArea: 'Degree College Road',
-      customerAddress: 'Degree College Road, Batkhela',
-      itemNames: [
-        'Fresh Batkhela Gulab Jamun (1 KG Box)',
-        'Traditional Khoya Peda & Barfi Mix (1 KG)',
-      ],
-      cashToCollect: 1600.0,
-      deliveryFeeEarnings: 130.0,
-      tipEarnings: 40.0,
-      distanceKm: 2.7,
-      estimatedMinutes: 9,
-      stage: DeliveryStage.delivered,
-      createdAt: DateTime.now().subtract(const Duration(hours: 2, minutes: 45)),
-    ),
-
-    // 6. Completed Trip 3
-    RiderDeliveryAssignment(
-      id: 'DEL-1031',
-      orderId: 'ORD-499',
-      orderNumber: 1031,
-      storeName: 'Fresh Sabzi & Fruits Mandi Batkhela',
-      pickupAddress: 'Sabzi Mandi Road, Batkhela',
-      customerArea: 'Civil Hospital Colony',
-      customerAddress: 'Civil Hospital Colony, Batkhela',
-      itemNames: [
-        'Crisp Swat Red Apples (1 KG)',
-        'Fresh Batkhela Farm Tomatoes (2 KG Basket)',
-      ],
-      cashToCollect: 420.0,
-      deliveryFeeEarnings: 100.0,
-      tipEarnings: 20.0,
-      distanceKm: 1.6,
-      estimatedMinutes: 5,
-      stage: DeliveryStage.delivered,
-      createdAt: DateTime.now().subtract(const Duration(hours: 4, minutes: 10)),
-    ),
-  ];
+    assignments
+      ..clear()
+      ..addAll([
+        RiderDeliveryAssignment(
+          id: 'DEL-1042',
+          orderId: 'ORD-TEST-501',
+          orderNumber: 1042,
+          storeName: 'Test Shinwari Kitchen',
+          pickupAddress: 'Main GT Road, Batkhela',
+          customerArea: 'Main Bazaar Road',
+          customerAddress: 'Main Bazaar Road, Near GPO, Batkhela',
+          customerNotes: 'Test delivery note.',
+          itemNames: ['Shinwari Mutton Karahi (Full KG)'],
+          cashToCollect: 2280.0,
+          deliveryFeeEarnings: 150.0,
+          tipEarnings: 50.0,
+          distanceKm: 2.4,
+          estimatedMinutes: 8,
+          stage: DeliveryStage.onTheWay,
+          createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
+        ),
+        RiderDeliveryAssignment(
+          id: 'DEL-1043',
+          orderId: 'ORD-TEST-502',
+          orderNumber: 1043,
+          storeName: 'Test Fresh Mart',
+          pickupAddress: 'Bazaar Main Road, Batkhela',
+          customerArea: 'Civil Hospital Colony',
+          customerAddress: 'Civil Hospital Colony, House #14, Batkhela',
+          itemNames: ['MilkPak 1L'],
+          cashToCollect: 1400.0,
+          deliveryFeeEarnings: 120.0,
+          tipEarnings: 0.0,
+          distanceKm: 1.8,
+          estimatedMinutes: 6,
+          stage: DeliveryStage.offered,
+          createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
+        ),
+        RiderDeliveryAssignment(
+          id: 'DEL-1038',
+          orderId: 'ORD-TEST-504',
+          orderNumber: 1038,
+          storeName: 'Test Pharmacy',
+          pickupAddress: 'Hospital Road, Batkhela',
+          customerArea: 'Zafar Park Road',
+          customerAddress: 'Zafar Park Road, Batkhela',
+          itemNames: ['First Aid Kit'],
+          cashToCollect: 910.0,
+          deliveryFeeEarnings: 100.0,
+          tipEarnings: 30.0,
+          distanceKm: 3.1,
+          estimatedMinutes: 10,
+          stage: DeliveryStage.delivered,
+          createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+        ),
+      ]);
+    notifyListeners();
+  }
 
   // Active in-progress delivery
   RiderDeliveryAssignment? get activeDelivery {

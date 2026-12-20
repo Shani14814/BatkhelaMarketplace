@@ -16,6 +16,14 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  setUp(() {
+    VendorDemoController.instance.seedDemoFixturesForTesting();
+  });
+
+  tearDown(() {
+    VendorDemoController.instance.resetToEmpty();
+  });
+
   Widget buildTestableWidget(Widget child) {
     return MaterialApp(
       theme: AppTheme.lightTheme,
@@ -36,7 +44,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Store Title
-      expect(find.text('Khyber Shinwari Tikka & Karahi'), findsOneWidget);
+      expect(find.text('Test Shinwari Kitchen'), findsOneWidget);
 
       // KPI Metrics
       expect(find.text("Today's Sales"), findsOneWidget);
@@ -362,7 +370,7 @@ void main() {
         VendorDemoController.instance.orders.removeWhere((o) => o.id == 'ORD-OTHER-STORE-99');
       });
 
-      VendorDemoController.instance.activeStoreId = 'store-1';
+      VendorDemoController.instance.activeStoreId = 'store-test-1';
       VendorDemoController.instance.orders.insert(
         0,
         MarketplaceOrder(

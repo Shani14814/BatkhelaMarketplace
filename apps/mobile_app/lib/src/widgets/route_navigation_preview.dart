@@ -395,7 +395,7 @@ class _RouteNavigationPreviewState extends State<RouteNavigationPreview> {
                         .toList()
                     : <Offset>[
                         storeScreen,
-                        if (riderScreen != null) riderScreen,
+                        ?riderScreen,
                         custScreen,
                       ];
 

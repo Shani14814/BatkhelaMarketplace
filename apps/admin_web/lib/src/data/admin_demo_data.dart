@@ -213,105 +213,23 @@ class AdminDemoController extends ChangeNotifier {
       regionalCities.where((c) => c.isActive).length;
   int get pendingApprovalsCount => pendingVendorsCount + pendingRidersCount;
 
-  // 2. Vendors Directory & Approval Queue
-  final List<AdminVendorApplication> vendors = [
-    AdminVendorApplication(
-      id: 'VEND-001',
-      businessName: 'Khyber Shinwari Tikka & Karahi',
-      ownerName: 'Haji Gulzar Khan',
-      phone: '+92 345 9876543',
-      category: 'Restaurants & BBQ',
-      address: 'Main Grand Trunk Road, Batkhela',
-      commissionRate: 10.0,
-      status: ApprovalStatus.approved,
-      appliedAt: DateTime.now().subtract(const Duration(days: 45)),
-    ),
-    AdminVendorApplication(
-      id: 'VEND-002',
-      businessName: 'Swat Valley Fresh Grocery',
-      ownerName: 'Ihsan Ullah',
-      phone: '+92 300 1234567',
-      category: 'Fresh Grocery & Mart',
-      address: 'Sabzi Mandi Road, Batkhela',
-      commissionRate: 8.0,
-      status: ApprovalStatus.approved,
-      appliedAt: DateTime.now().subtract(const Duration(days: 30)),
-    ),
-    AdminVendorApplication(
-      id: 'VEND-003',
-      businessName: 'Malakand Bakers & Sweets',
-      ownerName: 'Rashid Mahmood',
-      phone: '+92 312 3456789',
-      category: 'Bakery & Sweets',
-      address: 'College Road, Batkhela',
-      commissionRate: 10.0,
-      status: ApprovalStatus.pending,
-      appliedAt: DateTime.now().subtract(const Duration(hours: 4)),
-    ),
-    AdminVendorApplication(
-      id: 'VEND-004',
-      businessName: 'Batkhela Central Pharmacy',
-      ownerName: 'Dr. Tariq Shah',
-      phone: '+92 334 8877665',
-      category: 'Pharmacy & Care',
-      address: 'Hospital Road, Batkhela',
-      commissionRate: 7.5,
-      status: ApprovalStatus.pending,
-      appliedAt: DateTime.now().subtract(const Duration(hours: 8)),
-    ),
-  ];
+  // 2. Vendors Directory & Approval Queue (STRICTLY EMPTY until synced from MySQL)
+  final List<AdminVendorApplication> vendors = [];
 
-  // 3. Riders Fleet & Verification Queue
-  final List<AdminRiderApplication> riders = [
-    AdminRiderApplication(
-      id: 'RIDER-001',
-      riderName: 'Kamran Khan',
-      phone: '+92 344 1122334',
-      cnic: '15402-1234567-1',
-      vehicleType: 'Honda CG 125',
-      plateNumber: 'BK-M-2024-88',
-      rating: 4.9,
-      completedTrips: 280,
-      status: ApprovalStatus.approved,
-      appliedAt: DateTime.now().subtract(const Duration(days: 60)),
-    ),
-    AdminRiderApplication(
-      id: 'RIDER-002',
-      riderName: 'Usman Ali',
-      phone: '+92 313 4455667',
-      cnic: '15402-7654321-3',
-      vehicleType: 'Yamaha YBR 125',
-      plateNumber: 'BK-M-2024-102',
-      rating: 4.8,
-      completedTrips: 194,
-      status: ApprovalStatus.approved,
-      appliedAt: DateTime.now().subtract(const Duration(days: 40)),
-    ),
-    AdminRiderApplication(
-      id: 'RIDER-003',
-      riderName: 'Zubair Shah',
-      phone: '+92 301 7788990',
-      cnic: '15402-9988776-5',
-      vehicleType: 'United 100cc',
-      plateNumber: 'BK-M-2025-14',
-      rating: 5.0,
-      completedTrips: 0,
-      status: ApprovalStatus.pending,
-      appliedAt: DateTime.now().subtract(const Duration(hours: 3)),
-    ),
-  ];
+  // 3. Riders Fleet & Verification Queue (STRICTLY EMPTY until synced from MySQL)
+  final List<AdminRiderApplication> riders = [];
 
-  // 4. Marketplace Categories
+  // 4. Marketplace Categories (Structural taxonomy defaults)
   final List<AdminCategory> categories = [
-    AdminCategory(id: 'CAT-1', name: 'Restaurants & BBQ', iconName: 'restaurant', displayOrder: 1, isEnabled: true, productCount: 68),
-    AdminCategory(id: 'CAT-2', name: 'Fresh Grocery', iconName: 'local_grocery_store', displayOrder: 2, isEnabled: true, productCount: 142),
-    AdminCategory(id: 'CAT-3', name: 'Pharmacy & Care', iconName: 'local_pharmacy', displayOrder: 3, isEnabled: true, productCount: 85),
-    AdminCategory(id: 'CAT-4', name: 'Bakery & Sweets', iconName: 'cake', displayOrder: 4, isEnabled: true, productCount: 34),
-    AdminCategory(id: 'CAT-5', name: 'Fresh Fruits & Veg', iconName: 'eco', displayOrder: 5, isEnabled: true, productCount: 52),
-    AdminCategory(id: 'CAT-6', name: 'General Stores', iconName: 'store', displayOrder: 6, isEnabled: false, productCount: 19),
+    AdminCategory(id: 'CAT-1', name: 'Restaurants & BBQ', iconName: 'restaurant', displayOrder: 1, isEnabled: true, productCount: 0),
+    AdminCategory(id: 'CAT-2', name: 'Fresh Grocery', iconName: 'local_grocery_store', displayOrder: 2, isEnabled: true, productCount: 0),
+    AdminCategory(id: 'CAT-3', name: 'Pharmacy & Care', iconName: 'local_pharmacy', displayOrder: 3, isEnabled: true, productCount: 0),
+    AdminCategory(id: 'CAT-4', name: 'Bakery & Sweets', iconName: 'cake', displayOrder: 4, isEnabled: true, productCount: 0),
+    AdminCategory(id: 'CAT-5', name: 'Fresh Fruits & Veg', iconName: 'eco', displayOrder: 5, isEnabled: true, productCount: 0),
+    AdminCategory(id: 'CAT-6', name: 'General Stores', iconName: 'store', displayOrder: 6, isEnabled: false, productCount: 0),
   ];
 
-  // 5. Dynamic Homepage Sections
+  // 5. Dynamic Homepage Sections (Structural layout configuration)
   final List<AdminHomepageSection> homepageSections = [
     AdminHomepageSection(id: 'SEC-1', title: 'Top Promotional Hero Banners', sectionType: 'HeroCarousel', displayOrder: 1, isVisible: true),
     AdminHomepageSection(id: 'SEC-2', title: 'Explore Market Categories', sectionType: 'CategoryChipsGrid', displayOrder: 2, isVisible: true),
@@ -320,36 +238,105 @@ class AdminDemoController extends ChangeNotifier {
     AdminHomepageSection(id: 'SEC-5', title: 'Special Weekend Discounts', sectionType: 'PromotionsBanner', displayOrder: 5, isVisible: false),
   ];
 
-  // 6. Promotions & Campaigns
-  final List<AdminPromotionCampaign> promotions = [
-    AdminPromotionCampaign(
-      id: 'PROM-101',
-      title: 'Batkhela Grand BBQ Festival',
-      storeName: 'Khyber Shinwari Tikka & Karahi',
-      discountBannerText: 'Flat 15% OFF on all Shinwari Karahi & Tikka orders',
-      startDate: DateTime.now().subtract(const Duration(days: 2)),
-      endDate: DateTime.now().add(const Duration(days: 5)),
-      isActive: true,
-    ),
-    AdminPromotionCampaign(
-      id: 'PROM-102',
-      title: 'Free Grocery Delivery Hour',
-      storeName: 'Swat Valley Fresh Grocery',
-      discountBannerText: 'Zero Delivery Fee on orders above Rs. 1,000',
-      startDate: DateTime.now().subtract(const Duration(days: 1)),
-      endDate: DateTime.now().add(const Duration(days: 7)),
-      isActive: true,
-    ),
-  ];
+  // 6. Promotions & Campaigns (STRICTLY EMPTY until synced from MySQL)
+  final List<AdminPromotionCampaign> promotions = [];
 
   // 7. Cities & Zones Governance
   final List<AdminCityRegion> regionalCities = [
-    AdminCityRegion(id: 'CITY-1', cityName: 'Batkhela (Central & Bypass)', province: 'Khyber Pakhtunkhwa', isActive: true, vendorCount: 34),
+    AdminCityRegion(id: 'CITY-1', cityName: 'Batkhela (Central & Bypass)', province: 'Khyber Pakhtunkhwa', isActive: true, vendorCount: 0),
     AdminCityRegion(id: 'CITY-2', cityName: 'Timergara', province: 'Khyber Pakhtunkhwa', isActive: false, vendorCount: 0),
     AdminCityRegion(id: 'CITY-3', cityName: 'Thana', province: 'Khyber Pakhtunkhwa', isActive: false, vendorCount: 0),
     AdminCityRegion(id: 'CITY-4', cityName: 'Mingora / Swat', province: 'Khyber Pakhtunkhwa', isActive: false, vendorCount: 0),
     AdminCityRegion(id: 'CITY-5', cityName: 'Dargai', province: 'Khyber Pakhtunkhwa', isActive: false, vendorCount: 0),
   ];
+
+  /// Clears all in-memory partner & campaign state (used on sign-out and in tests)
+  void resetToEmpty() {
+    vendors.clear();
+    riders.clear();
+    promotions.clear();
+    platformTotalOrders = 0;
+    platformTotalCustomers = 0;
+    _inFlightPartnerMutations.clear();
+    notifyListeners();
+  }
+
+  /// Isolated test-only fixture seeder — NEVER called in live production runtime.
+  @visibleForTesting
+  void seedDemoFixturesForTesting() {
+    vendors
+      ..clear()
+      ..addAll([
+        AdminVendorApplication(
+          id: 'VEND-TEST-1',
+          userId: 'user-test-v1',
+          storeId: 'store-test-1',
+          businessName: 'Test Kitchen One',
+          ownerName: 'Test Owner One',
+          phone: '+92 300 0000001',
+          category: 'Restaurants & BBQ',
+          address: 'Main Bazaar, Batkhela',
+          commissionRate: 10.0,
+          status: ApprovalStatus.approved,
+          appliedAt: DateTime.now().subtract(const Duration(days: 10)),
+        ),
+        AdminVendorApplication(
+          id: 'VEND-TEST-2',
+          userId: 'user-test-v2',
+          storeId: 'store-test-2',
+          businessName: 'Test Mart Pending',
+          ownerName: 'Test Owner Two',
+          phone: '+92 300 0000002',
+          category: 'Fresh Grocery',
+          address: 'College Road, Batkhela',
+          commissionRate: 8.0,
+          status: ApprovalStatus.pending,
+          appliedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      ]);
+    riders
+      ..clear()
+      ..addAll([
+        AdminRiderApplication(
+          id: 'RIDER-TEST-1',
+          riderName: 'Test Rider One',
+          phone: '+92 300 0000011',
+          cnic: '15402-0000001-1',
+          vehicleType: 'Honda CG 125',
+          plateNumber: 'BK-T-101',
+          rating: 4.9,
+          completedTrips: 12,
+          status: ApprovalStatus.approved,
+          appliedAt: DateTime.now().subtract(const Duration(days: 5)),
+        ),
+        AdminRiderApplication(
+          id: 'RIDER-TEST-2',
+          riderName: 'Test Rider Pending',
+          phone: '+92 300 0000012',
+          cnic: '15402-0000002-3',
+          vehicleType: 'United 100cc',
+          plateNumber: 'BK-T-102',
+          rating: 5.0,
+          completedTrips: 0,
+          status: ApprovalStatus.pending,
+          appliedAt: DateTime.now().subtract(const Duration(hours: 1)),
+        ),
+      ]);
+    promotions
+      ..clear()
+      ..add(
+        AdminPromotionCampaign(
+          id: 'PROM-TEST-1',
+          title: 'Test Launch Campaign',
+          storeName: 'Test Kitchen One',
+          discountBannerText: 'Flat 10% OFF on test orders',
+          startDate: DateTime.now().subtract(const Duration(days: 1)),
+          endDate: DateTime.now().add(const Duration(days: 5)),
+          isActive: true,
+        ),
+      );
+    notifyListeners();
+  }
 
   final PlatformSettings settings = PlatformSettings();
 
@@ -423,6 +410,37 @@ class AdminDemoController extends ChangeNotifier {
       vendors[index].status = ApprovalStatus.approved;
       notifyListeners();
       unawaited(_pushVendorStatusMutation(vendors[index], 'approved'));
+    }
+  }
+
+  Future<bool> deleteVendor(String id) async {
+    final index = vendors.indexWhere((v) => v.id == id || v.userId == id || v.storeId == id);
+    if (index == -1) return false;
+    final v = vendors[index];
+    final key = v.userId ?? v.storeId ?? v.id;
+    _inFlightPartnerMutations.add(key);
+    if (v.storeId != null) _inFlightPartnerMutations.add(v.storeId!);
+    if (v.userId != null) _inFlightPartnerMutations.add(v.userId!);
+    try {
+      final ok = await HostingerApiClient.instance.deleteStore(
+        storeId: v.storeId,
+        userId: v.userId ?? v.id,
+        deleteOwnerUser: true,
+      );
+      if (ok) {
+        vendors.removeWhere(
+          (item) =>
+              item.id == v.id ||
+              (v.storeId != null && item.storeId == v.storeId) ||
+              (v.userId != null && item.userId == v.userId),
+        );
+        notifyListeners();
+      }
+      return ok;
+    } finally {
+      _inFlightPartnerMutations.remove(key);
+      if (v.storeId != null) _inFlightPartnerMutations.remove(v.storeId!);
+      if (v.userId != null) _inFlightPartnerMutations.remove(v.userId!);
     }
   }
 
@@ -579,6 +597,22 @@ class AdminDemoController extends ChangeNotifier {
       riders[index].status = ApprovalStatus.approved;
       notifyListeners();
       unawaited(_pushRiderStatusMutation(riders[index], 'approved'));
+    }
+  }
+
+  Future<bool> deleteRider(String id) async {
+    final index = riders.indexWhere((r) => r.id == id);
+    if (index == -1) return false;
+    _inFlightPartnerMutations.add(id);
+    try {
+      final ok = await HostingerApiClient.instance.deleteRider(id);
+      if (ok) {
+        riders.removeWhere((r) => r.id == id);
+        notifyListeners();
+      }
+      return ok;
+    } finally {
+      _inFlightPartnerMutations.remove(id);
     }
   }
 
@@ -823,9 +857,14 @@ class AdminDemoController extends ChangeNotifier {
       }
     }
 
-    // 1. Merge partner accounts (vendors & riders) deterministically using userId + storeId + normalized phone
+    // 1. Rebuild partner accounts (vendors & riders) AUTHORITATIVELY from MySQL state (zero fake rows retained)
+    final existingVendors = List<AdminVendorApplication>.from(vendors);
+    final existingRiders = List<AdminRiderApplication>.from(riders);
+    final nextVendors = <AdminVendorApplication>[];
+    final nextRiders = <AdminRiderApplication>[];
+
     final rawUsers = state['users'];
-    if (rawUsers is List && rawUsers.isNotEmpty) {
+    if (rawUsers is List) {
       for (final item in rawUsers) {
         if (item is! Map) continue;
         final map = Map<String, dynamic>.from(item);
@@ -883,62 +922,37 @@ class AdminDemoController extends ChangeNotifier {
           final isMutating = _inFlightPartnerMutations.contains(uid) ||
               (linkedStoreId.isNotEmpty && _inFlightPartnerMutations.contains(linkedStoreId));
 
-          // Find any matching existing vendor row (by userId, storeId, or normalized phone)
-          final matchingIndices = <int>[];
-          for (var i = 0; i < vendors.length; i++) {
-            final v = vendors[i];
-            final sameUser = v.userId == uid || v.id == uid;
+          AdminVendorApplication? prev;
+          for (final candidate in existingVendors) {
+            final sameUser = candidate.userId == uid || candidate.id == uid;
             final sameStore = linkedStoreId.isNotEmpty &&
-                (v.storeId == linkedStoreId || v.id == linkedStoreId);
-            final samePhone = userPhoneNorm.isNotEmpty &&
-                _normalizePhone(v.phone) == userPhoneNorm;
-            if (sameUser || sameStore || samePhone) {
-              matchingIndices.add(i);
+                (candidate.storeId == linkedStoreId || candidate.id == linkedStoreId);
+            if (sameUser || sameStore) {
+              prev = candidate;
+              break;
             }
           }
 
-          if (matchingIndices.isNotEmpty) {
-            final keepIdx = matchingIndices.first;
-            // Remove any accidental duplicate cards for the same merchant
-            for (var j = matchingIndices.length - 1; j >= 1; j--) {
-              vendors.removeAt(matchingIndices[j]);
-            }
-            final v = vendors[keepIdx];
-            v.userId = uid;
-            if (linkedStoreId.isNotEmpty) v.storeId = linkedStoreId;
-            v.businessName = resolvedName;
-            v.ownerName = resolvedOwner;
-            if (userPhoneRaw.isNotEmpty) v.phone = userPhoneRaw;
-            v.category = resolvedCategory;
-            if (!isMutating) {
-              v.address = resolvedAddress;
-              v.lat = resolvedLat;
-              v.lng = resolvedLng;
-              v.deliveryRadiusKm = resolvedRadius;
-              v.status = userStatus;
-            }
-            if (resolvedComm != null) v.commissionRate = resolvedComm;
-          } else {
-            vendors.insert(
-              0,
-              AdminVendorApplication(
-                id: uid,
-                userId: uid,
-                storeId: linkedStoreId.isNotEmpty ? linkedStoreId : null,
-                businessName: resolvedName,
-                ownerName: resolvedOwner,
-                phone: userPhoneRaw,
-                category: resolvedCategory,
-                address: resolvedAddress,
-                lat: resolvedLat,
-                lng: resolvedLng,
-                deliveryRadiusKm: resolvedRadius,
-                commissionRate: resolvedComm ?? settings.platformCommissionPercent,
-                status: userStatus,
-                appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
-              ),
-            );
-          }
+          nextVendors.add(
+            AdminVendorApplication(
+              id: uid,
+              userId: uid,
+              storeId: linkedStoreId.isNotEmpty ? linkedStoreId : null,
+              businessName: resolvedName,
+              ownerName: resolvedOwner,
+              phone: userPhoneRaw,
+              category: resolvedCategory,
+              address: (isMutating && prev != null) ? prev.address : resolvedAddress,
+              lat: (isMutating && prev != null) ? prev.lat : resolvedLat,
+              lng: (isMutating && prev != null) ? prev.lng : resolvedLng,
+              deliveryRadiusKm: (isMutating && prev != null) ? prev.deliveryRadiusKm : resolvedRadius,
+              commissionRate: resolvedComm ?? prev?.commissionRate ?? settings.platformCommissionPercent,
+              status: (isMutating && prev != null) ? prev.status : userStatus,
+              appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+                  prev?.appliedAt ??
+                  DateTime.now(),
+            ),
+          );
         } else if (role == 'rider') {
           final isMutating = _inFlightPartnerMutations.contains(uid);
           final assignedStoreId = (map['assigned_store_id']?.toString().trim().isNotEmpty == true)
@@ -951,45 +965,40 @@ class AdminDemoController extends ChangeNotifier {
               ? map['availability_status'].toString().trim()
               : 'free';
 
-          final idx = riders.indexWhere(
-            (r) =>
-                r.id == uid ||
-                (userPhoneNorm.isNotEmpty && _normalizePhone(r.phone) == userPhoneNorm),
-          );
-          if (idx != -1) {
-            if (!isMutating) {
-              riders[idx].status = userStatus;
-              riders[idx].assignedStoreId = assignedStoreId;
-              riders[idx].assignedStoreName = assignedStoreName;
-              riders[idx].availabilityStatus = availStatus;
+          AdminRiderApplication? prev;
+          for (final candidate in existingRiders) {
+            if (candidate.id == uid) {
+              prev = candidate;
+              break;
             }
-          } else {
-            riders.insert(
-              0,
-              AdminRiderApplication(
-                id: uid,
-                riderName: map['full_name']?.toString() ?? 'New Rider',
-                phone: userPhoneRaw,
-                username: map['username']?.toString(),
-                cnic: map['cnic']?.toString() ?? '15402-XXXXXXX-X',
-                licenseNumber: map['license_number']?.toString(),
-                vehicleType: map['vehicle_type']?.toString() ?? 'Motorcycle (125cc)',
-                plateNumber: (map['plate_number'] ?? map['vehicle_number'])?.toString() ?? 'BK-1234',
-                assignedStoreId: assignedStoreId,
-                assignedStoreName: assignedStoreName,
-                availabilityStatus: availStatus,
-                rating: 5.0,
-                completedTrips: 0,
-                status: userStatus,
-                appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
-              ),
-            );
           }
+
+          nextRiders.add(
+            AdminRiderApplication(
+              id: uid,
+              riderName: map['full_name']?.toString() ?? 'New Rider',
+              phone: userPhoneRaw,
+              username: map['username']?.toString(),
+              cnic: map['cnic']?.toString() ?? 'Not Provided',
+              licenseNumber: map['license_number']?.toString(),
+              vehicleType: map['vehicle_type']?.toString() ?? 'Motorcycle (125cc)',
+              plateNumber: (map['plate_number'] ?? map['vehicle_number'])?.toString() ?? 'N/A',
+              assignedStoreId: (isMutating && prev != null) ? prev.assignedStoreId : assignedStoreId,
+              assignedStoreName: (isMutating && prev != null) ? prev.assignedStoreName : assignedStoreName,
+              availabilityStatus: (isMutating && prev != null) ? prev.availabilityStatus : availStatus,
+              rating: prev?.rating ?? 5.0,
+              completedTrips: prev?.completedTrips ?? 0,
+              status: (isMutating && prev != null) ? prev.status : userStatus,
+              appliedAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+                  prev?.appliedAt ??
+                  DateTime.now(),
+            ),
+          );
         }
       }
     }
 
-    // 2. Sync any standalone stores from btk_stores not already paired with a btk_users vendor row
+    // 2. Include any standalone stores from btk_stores not already paired with a btk_users vendor row
     for (final map in storeMaps) {
       final storeId = map['id']?.toString().trim() ?? '';
       final storeName = map['name']?.toString().trim() ?? '';
@@ -1005,47 +1014,46 @@ class AdminDemoController extends ChangeNotifier {
       final isMutating = _inFlightPartnerMutations.contains(storeId) ||
           (ownerUid != null && _inFlightPartnerMutations.contains(ownerUid));
 
-      final index = vendors.indexWhere(
-        (v) =>
-            v.storeId == storeId ||
-            v.id == storeId ||
-            v.businessName.toLowerCase() == storeName.toLowerCase(),
-      );
-      if (index != -1) {
-        vendors[index].storeId = storeId;
-        if (ownerUid != null && ownerUid.isNotEmpty) {
-          vendors[index].userId = ownerUid;
+      AdminVendorApplication? prev;
+      for (final candidate in existingVendors) {
+        if (candidate.storeId == storeId || candidate.id == storeId) {
+          prev = candidate;
+          break;
         }
-        if (!isMutating) {
-          vendors[index].status = appStatus;
-          vendors[index].lat = sLat;
-          vendors[index].lng = sLng;
-          vendors[index].deliveryRadiusKm = sRadius;
-          if (map['address'] != null && map['address'].toString().trim().isNotEmpty) {
-            vendors[index].address = map['address'].toString().trim();
-          }
-        }
-        if (comm != null) vendors[index].commissionRate = comm;
-      } else {
-        vendors.add(
-          AdminVendorApplication(
-            id: storeId,
-            userId: (ownerUid != null && ownerUid.isNotEmpty) ? ownerUid : null,
-            storeId: storeId,
-            businessName: storeName,
-            ownerName: map['owner_name']?.toString() ?? 'Verified Merchant',
-            phone: map['phone']?.toString() ?? '+92 345 9876543',
-            category: map['category_name']?.toString() ?? 'Retail Store',
-            address: map['address']?.toString() ?? 'Main Bazaar, Batkhela',
-            lat: sLat,
-            lng: sLng,
-            deliveryRadiusKm: sRadius,
-            commissionRate: comm ?? settings.platformCommissionPercent,
-            status: appStatus,
-            appliedAt: DateTime.now().subtract(const Duration(days: 15)),
-          ),
-        );
       }
+
+      nextVendors.add(
+        AdminVendorApplication(
+          id: storeId,
+          userId: (ownerUid != null && ownerUid.isNotEmpty) ? ownerUid : null,
+          storeId: storeId,
+          businessName: storeName,
+          ownerName: map['owner_name']?.toString() ?? 'Verified Merchant',
+          phone: map['phone']?.toString() ?? '',
+          category: map['category_name']?.toString() ?? 'Retail Store',
+          address: (isMutating && prev != null)
+              ? prev.address
+              : (map['address']?.toString() ?? 'Main Bazaar, Batkhela'),
+          lat: (isMutating && prev != null) ? prev.lat : sLat,
+          lng: (isMutating && prev != null) ? prev.lng : sLng,
+          deliveryRadiusKm: (isMutating && prev != null) ? prev.deliveryRadiusKm : sRadius,
+          commissionRate: comm ?? prev?.commissionRate ?? settings.platformCommissionPercent,
+          status: (isMutating && prev != null) ? prev.status : appStatus,
+          appliedAt: prev?.appliedAt ?? DateTime.now(),
+        ),
+      );
+    }
+
+    vendors
+      ..clear()
+      ..addAll(nextVendors);
+    riders
+      ..clear()
+      ..addAll(nextRiders);
+
+    // Keep Batkhela active city vendorCount synced to real active vendors
+    if (regionalCities.isNotEmpty) {
+      regionalCities.first.vendorCount = activeVendorsCount;
     }
 
     final rawCategories = state['categories'];
@@ -1068,7 +1076,7 @@ class AdminDemoController extends ChangeNotifier {
     }
 
     final rawPromotions = state['promotions'];
-    if (rawPromotions is List && rawPromotions.isNotEmpty) {
+    if (rawPromotions is List) {
       promotions
         ..clear()
         ..addAll(

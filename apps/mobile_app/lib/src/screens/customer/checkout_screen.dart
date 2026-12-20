@@ -94,16 +94,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.dispose();
   }
 
-  DemoStore _resolveActiveStore() {
+  DemoStore? _resolveActiveStore() {
+    if (CustomerDemoData.stores.isEmpty) return null;
     final vendorId = CartController.instance.currentVendorId ?? '';
-    return CustomerDemoData.stores.firstWhere(
-      (s) => s.id == vendorId,
-      orElse: () => CustomerDemoData.stores.first,
-    );
+    for (final s in CustomerDemoData.stores) {
+      if (s.id == vendorId) return s;
+    }
+    return CustomerDemoData.stores.first;
   }
 
   void _syncDeliveryFeeWithDistance() {
     final store = _resolveActiveStore();
+    if (store == null) return;
     CartController.instance.updateDeliveryCoordinates(
       storeLat: store.lat,
       storeLng: store.lng,

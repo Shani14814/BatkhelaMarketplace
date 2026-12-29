@@ -1866,8 +1866,9 @@ try {
             sendJsonError(400, 'Please enter a valid Pakistani mobile number', 'INVALID_PHONE');
         }
 
-        $email = trim(strtolower((string)($body['email'] ?? '')));
-        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $emailRaw = trim(strtolower((string)($body['email'] ?? '')));
+        $email = $emailRaw !== '' ? $emailRaw : null;
+        if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             sendJsonError(400, 'Please provide a valid email address', 'INVALID_EMAIL');
         }
 
@@ -1876,25 +1877,66 @@ try {
             sendJsonError(400, 'Store / business name is required for merchants', 'MISSING_STORE_NAME');
         }
 
-        // Check uniqueness of username and normalized phone across btk_users
+        // Separate, exact duplicate checks across btk_users (username -> phone -> non-empty email)
         $existingUsers = $pdo->query("SELECT id, phone, username, data_json FROM btk_users")->fetchAll();
+        $usernameTaken = false;
+        $phoneTaken = false;
+        $emailTaken = false;
+
         foreach ($existingUsers as $eu) {
             $euData = json_decode($eu['data_json'], true);
             if (!is_array($euData)) {
                 $euData = [];
             }
+
             $existingUsername = strtolower(trim((string)($eu['username'] ?? $euData['username'] ?? '')));
             if ($existingUsername !== '' && $existingUsername === $username) {
-                sendJsonError(409, 'Username already taken', 'USERNAME_TAKEN');
+                $usernameTaken = true;
             }
+
             $existingPhone = normalizePhone($eu['phone'] ?? $euData['phone'] ?? '');
             if ($existingPhone !== '' && $existingPhone === $phone) {
-                sendJsonError(409, 'Phone number already registered. Please sign in.', 'PHONE_TAKEN');
+                $phoneTaken = true;
             }
+
+            if ($email !== null) {
+                $existingEmail = strtolower(trim((string)($euData['email'] ?? '')));
+                if ($existingEmail !== '' && $existingEmail === $email) {
+                    $emailTaken = true;
+                }
+            }
+        }
+
+        if ($usernameTaken) {
+            sendJsonError(
+                409,
+                "Username '{$username}' is already taken. Please choose another username.",
+                'USERNAME_TAKEN'
+            );
+        }
+        if ($phoneTaken) {
+            sendJsonError(
+                409,
+                "Phone number '{$phone}' is already registered. Please sign in or use another number.",
+                'PHONE_TAKEN'
+            );
+        }
+        if ($emailTaken && $email !== null) {
+            sendJsonError(
+                409,
+                "Email '{$email}' is already registered.",
+                'EMAIL_TAKEN'
+            );
         }
 
         $cleanDigits = preg_replace('/[^0-9]/', '', $phone);
         $userId = 'user-' . substr($cleanDigits, -7) . '-' . random_int(100, 999);
+        $stmtChkUid = $pdo->prepare("SELECT id FROM btk_users WHERE id = :uid LIMIT 1");
+        $stmtChkUid->execute([':uid' => $userId]);
+        if ($stmtChkUid->fetch()) {
+            $userId = 'user-' . substr($cleanDigits, -7) . '-' . bin2hex(random_bytes(3));
+        }
+
         $passwordHash = password_hash($password, PASSWORD_BCRYPT);
         $nowIso = gmdate('c');
 
@@ -1910,7 +1952,7 @@ try {
             'created_at' => $nowIso,
             'updated_at' => $nowIso,
         ];
-        if ($email !== '') {
+        if ($email !== null) {
             $userData['email'] = $email;
         }
         $cnic = trim((string)($body['cnic'] ?? ''));
@@ -1935,8 +1977,14 @@ try {
                 $stmtChkSid = $pdo->prepare("SELECT id FROM btk_stores WHERE id = :sid LIMIT 1");
                 $stmtChkSid->execute([':sid' => $candidateStoreId]);
                 if ($stmtChkSid->fetch()) {
-                    $candidateStoreId = $candidateStoreId . '-' . random_int(100, 999);
+                    $candidateStoreId = $candidateStoreId . '-' . bin2hex(random_bytes(2));
                 }
+
+                $baseSlug = strtolower(trim((string)preg_replace('/[^a-zA-Z0-9]+/', '-', $storeName), '-'));
+                if ($baseSlug === '') {
+                    $baseSlug = 'store';
+                }
+                $storeSlug = $baseSlug . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
 
                 $userData['store_id'] = $candidateStoreId;
                 $userData['store_name'] = $storeName;
@@ -1952,6 +2000,7 @@ try {
 
                 $storeData = [
                     'id' => $candidateStoreId,
+                    'slug' => $storeSlug,
                     'owner_user_id' => $userId,
                     'name' => $storeName,
                     'owner_name' => $fullName,
@@ -2004,7 +2053,7 @@ try {
             $stmtInsUser->execute([
                 ':id' => $userId,
                 ':phone' => $phone,
-                ':username' => $username,
+                ':username' => $username !== '' ? $username : null,
                 ':full_name' => $fullName,
                 ':role' => $role,
                 ':assigned_store_id' => $role === 'rider' ? 'ALL' : null,
@@ -2012,6 +2061,25 @@ try {
             ]);
 
             $pdo->commit();
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $sqlState = (string)$e->getCode();
+            $errMsg = strtolower($e->getMessage());
+            if ($sqlState === '23000' || strpos($errMsg, '1062') !== false || strpos($errMsg, 'duplicate entry') !== false) {
+                if (strpos($errMsg, 'username') !== false) {
+                    sendJsonError(409, "Username '{$username}' is already taken. Please choose another username.", 'USERNAME_TAKEN');
+                }
+                if (strpos($errMsg, 'phone') !== false) {
+                    sendJsonError(409, "Phone number '{$phone}' is already registered. Please sign in or use another number.", 'PHONE_TAKEN');
+                }
+                if (strpos($errMsg, 'email') !== false && $email !== null) {
+                    sendJsonError(409, "Email '{$email}' is already registered.", 'EMAIL_TAKEN');
+                }
+                sendJsonError(409, 'A conflicting account or store record already exists. Please retry.', 'DUPLICATE_RECORD');
+            }
+            throw $e;
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -3133,8 +3201,12 @@ try {
                 }
             }
 
-            // Fallback: resolve owner vendor account by store_id or phone
-            if ($resolvedOwnerUserId === '' && $resolvedStoreId !== '') {
+            // Collect ALL owner vendor accounts linked to this store_id or phone so zero orphan rows remain
+            $ownerUserIdsToDelete = [];
+            if ($resolvedOwnerUserId !== '') {
+                $ownerUserIdsToDelete[] = $resolvedOwnerUserId;
+            }
+            if ($resolvedStoreId !== '') {
                 $hintPhone = is_array($storeData) ? normalizePhone($storeData['phone'] ?? '') : '';
                 $vendorUsers = $pdo->query("SELECT id, phone, role, data_json FROM btk_users WHERE role = 'vendor' FOR UPDATE")->fetchAll();
                 foreach ($vendorUsers as $vu) {
@@ -3145,8 +3217,13 @@ try {
                     $vuSid = trim((string)($vuData['store_id'] ?? ''));
                     $vuPhone = normalizePhone($vu['phone'] ?? $vuData['phone'] ?? '');
                     if ($vuSid === $resolvedStoreId || ($hintPhone !== '' && $vuPhone === $hintPhone)) {
-                        $resolvedOwnerUserId = (string)$vu['id'];
-                        break;
+                        $vuId = (string)$vu['id'];
+                        if (!in_array($vuId, $ownerUserIdsToDelete, true)) {
+                            $ownerUserIdsToDelete[] = $vuId;
+                        }
+                        if ($resolvedOwnerUserId === '') {
+                            $resolvedOwnerUserId = $vuId;
+                        }
                     }
                 }
             }
@@ -3164,11 +3241,12 @@ try {
                 }
             }
 
-            // Guard against deleting any admin / super_admin account
+            // Guard against deleting any admin / super_admin account, then clean all linked vendor owner rows
             $deletedUserId = null;
-            if ($resolvedOwnerUserId !== '') {
+            $deletedUserIds = [];
+            foreach ($ownerUserIdsToDelete as $candidateOwnerId) {
                 $stmtOwner = $pdo->prepare("SELECT id, role FROM btk_users WHERE id = :uid LIMIT 1 FOR UPDATE");
-                $stmtOwner->execute([':uid' => $resolvedOwnerUserId]);
+                $stmtOwner->execute([':uid' => $candidateOwnerId]);
                 $ownerRow = $stmtOwner->fetch();
                 if ($ownerRow) {
                     $ownerRole = strtolower((string)($ownerRow['role'] ?? ''));
@@ -3177,10 +3255,14 @@ try {
                         sendJsonError(403, 'Access denied: Super Admin and Administrator accounts cannot be deleted', 'CANNOT_DELETE_ADMIN');
                     }
                     if ($deleteOwnerUser) {
+                        $pdo->prepare("DELETE FROM btk_rider_telemetry WHERE id = :uid")->execute([':uid' => $candidateOwnerId]);
                         $stmtDelUser = $pdo->prepare("DELETE FROM btk_users WHERE id = :uid");
-                        $stmtDelUser->execute([':uid' => $resolvedOwnerUserId]);
+                        $stmtDelUser->execute([':uid' => $candidateOwnerId]);
                         if ($stmtDelUser->rowCount() > 0) {
-                            $deletedUserId = $resolvedOwnerUserId;
+                            $deletedUserIds[] = $candidateOwnerId;
+                            if ($deletedUserId === null) {
+                                $deletedUserId = $candidateOwnerId;
+                            }
                         }
                     }
                 }

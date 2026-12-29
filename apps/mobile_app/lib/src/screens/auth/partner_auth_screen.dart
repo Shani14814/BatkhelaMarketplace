@@ -259,10 +259,21 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
       _syncRoleControllersAfterAuth(profile);
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
+      final errText = AuthService.instance.errorNotifier.value ??
+          'Registration failed. Please verify your details and try again.';
       setState(() {
-        _errorMessage = AuthService.instance.errorNotifier.value ??
-            'Registration failed. Please verify your details and try again.';
+        _errorMessage = errText;
       });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(errText),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+          ),
+        );
     }
   }
 
@@ -704,6 +715,30 @@ class _PartnerAuthScreenState extends State<PartnerAuthScreen> {
           const SizedBox(height: 18),
 
           if (_isVendor) ..._buildVendorFields() else ..._buildRiderFields(),
+
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.16),
+                borderRadius: AppRadius.roundedMd,
+                border: Border.all(color: AppColors.error.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, color: Color(0xFFFCA5A5), size: 18),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      _errorMessage!,
+                      style: const TextStyle(color: Color(0xFFFECACA), fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: 22),
           SizedBox(

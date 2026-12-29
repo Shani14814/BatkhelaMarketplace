@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:marketplace_core/marketplace_core.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../data/vendor_demo_data.dart';
 
 class VendorOrderDetailScreen extends StatelessWidget {
@@ -104,10 +105,33 @@ class VendorOrderDetailScreen extends StatelessWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.phone, color: AppColors.primary),
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Calling customer via marketplace proxy...')),
-                    );
+                  tooltip: 'Call Customer',
+                  onPressed: () async {
+                    final rawPhone = liveOrder.customerPhone?.trim() ?? '';
+                    if (rawPhone.isEmpty || rawPhone.contains('*')) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Direct customer phone is only available on active orders.'),
+                        ),
+                      );
+                      return;
+                    }
+                    final clean = rawPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+                    final uri = Uri(scheme: 'tel', path: clean);
+                    try {
+                      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Dial $rawPhone on your phone')),
+                        );
+                      }
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Dial $rawPhone on your phone')),
+                        );
+                      }
+                    }
                   },
                 ),
               ],
@@ -475,7 +499,7 @@ class VendorOrderDetailScreen extends StatelessWidget {
             ),
             _buildTimelineStep(
               title: 'Ready for Rider Pickup',
-              subtitle: 'Packed with receipt & assigned to Batkhela Rider network',
+              subtitle: 'Packed with receipt & assigned to Parsalpanda Rider network',
               isCompleted: liveOrder.status == OrderStatus.readyForPickup ||
                   liveOrder.status == OrderStatus.outForDelivery ||
                   liveOrder.status == OrderStatus.delivered,

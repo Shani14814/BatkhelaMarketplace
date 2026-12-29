@@ -234,7 +234,7 @@ class _RiderRegistrationScreenState extends State<RiderRegistrationScreen> {
                   controller: _fullNameCtrl,
                   decoration: InputDecoration(
                     labelText: 'Full Legal Name *',
-                    hintText: 'e.g. Kamran Khan',
+                    hintText: 'e.g. Muhammad Ali',
                     prefixIcon: const Icon(Icons.person),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),

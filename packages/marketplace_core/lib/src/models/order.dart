@@ -114,6 +114,7 @@ class MarketplaceOrder {
   final String id;
   final int? orderNumber;
   final String customerId;
+  final String? customerPhone;
   final String vendorId;
   final double subtotal;
   final double deliveryFee;
@@ -150,6 +151,7 @@ class MarketplaceOrder {
     required this.id,
     this.orderNumber,
     required this.customerId,
+    this.customerPhone,
     required this.vendorId,
     required this.subtotal,
     this.deliveryFee = 0.0,
@@ -184,6 +186,7 @@ class MarketplaceOrder {
   });
 
   MarketplaceOrder copyWith({
+    String? customerPhone,
     OrderStatus? status,
     String? paymentMethod,
     String? paymentStatus,
@@ -212,6 +215,7 @@ class MarketplaceOrder {
       id: id,
       orderNumber: orderNumber,
       customerId: customerId,
+      customerPhone: customerPhone ?? this.customerPhone,
       vendorId: vendorId,
       subtotal: subtotal,
       deliveryFee: deliveryFee,
@@ -257,11 +261,13 @@ class MarketplaceOrder {
     final rawRiderId = (json['assigned_rider_id'] ?? json['rider_id'])?.toString().trim();
     final rawRiderName = (json['assigned_rider_name'] ?? json['rider_name'])?.toString().trim();
     final rawRiderPhone = json['rider_phone']?.toString().trim();
+    final rawCustomerPhone = json['customer_phone']?.toString().trim();
     final rawAssignedAt = json['assigned_at']?.toString();
     return MarketplaceOrder(
       id: (json['id'] ?? '').toString(),
       orderNumber: (json['order_number'] as num?)?.toInt(),
       customerId: (json['customer_id'] ?? '').toString(),
+      customerPhone: (rawCustomerPhone != null && rawCustomerPhone.isNotEmpty) ? rawCustomerPhone : null,
       vendorId: (json['vendor_id'] ?? '').toString(),
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       deliveryFee: (json['delivery_fee'] as num?)?.toDouble() ?? 0.0,
@@ -303,6 +309,7 @@ class MarketplaceOrder {
       'id': id,
       'order_number': orderNumber,
       'customer_id': customerId,
+      if (customerPhone != null) 'customer_phone': customerPhone,
       'vendor_id': vendorId,
       'subtotal': subtotal,
       'delivery_fee': deliveryFee,

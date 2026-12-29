@@ -1177,10 +1177,16 @@ try {
                 }
 
                 if (isset($decoded['customer_phone']) && $callerRole !== 'customer') {
-                    $cPhone = (string)$decoded['customer_phone'];
-                    $decoded['customer_phone'] = strlen($cPhone) > 7
-                        ? substr($cPhone, 0, 4) . '****' . substr($cPhone, -2)
-                        : '****';
+                    $isActiveOrder = !in_array($ordStatus, ['delivered', 'cancelled'], true);
+                    $canViewDirectPhone = $isAdmin
+                        || ($isActiveOrder && $callerRole === 'vendor' && $callerStoreId !== '' && $ordVendorId === $callerStoreId)
+                        || ($isActiveOrder && $callerRole === 'rider' && $callerId !== '' && $ordRiderId === $callerId);
+                    if (!$canViewDirectPhone) {
+                        $cPhone = (string)$decoded['customer_phone'];
+                        $decoded['customer_phone'] = strlen($cPhone) > 7
+                            ? substr($cPhone, 0, 4) . '****' . substr($cPhone, -2)
+                            : '****';
+                    }
                 }
                 $orders[] = $decoded;
             }
@@ -3483,13 +3489,25 @@ try {
         $mergedStore = is_array($existingStore) ? array_merge($existingStore, $store) : $store;
         $mergedStore['id'] = $id;
 
-        if (!$isAdmin && is_array($existingStore)) {
-            // Preserve admin-governed approval flags when vendor edits store profile/open state
-            if (isset($existingStore['status'])) {
-                $mergedStore['status'] = $existingStore['status'];
-            }
-            if (isset($existingStore['is_active'])) {
-                $mergedStore['is_active'] = $existingStore['is_active'];
+        if (!$isAdmin) {
+            // Strictly lock admin-governed store fields so vendors cannot tamper commission, featured, sort order, or approval status
+            $adminOnlyStoreKeys = [
+                'status',
+                'is_active',
+                'isActive',
+                'commission_rate',
+                'commissionRate',
+                'is_featured',
+                'isFeatured',
+                'sort_order',
+                'sortOrder',
+            ];
+            foreach ($adminOnlyStoreKeys as $protectedKey) {
+                if (is_array($existingStore) && array_key_exists($protectedKey, $existingStore)) {
+                    $mergedStore[$protectedKey] = $existingStore[$protectedKey];
+                } else {
+                    unset($mergedStore[$protectedKey]);
+                }
             }
         }
 
@@ -3668,7 +3686,7 @@ try {
         }
 
         // Verify vendor store exists and is approved/open
-        $stmtStore = $pdo->prepare("SELECT data_json FROM btk_stores WHERE id = :vid LIMIT 1");
+        $stmtStore = $pdo->prepare("SELECT lat, lng, delivery_radius_km, data_json FROM btk_stores WHERE id = :vid LIMIT 1");
         $stmtStore->execute([':vid' => $vendorId]);
         $storeRow = $stmtStore->fetch();
         if (!$storeRow) {
@@ -3746,22 +3764,32 @@ try {
 
         $serverSubtotal = round($serverSubtotal, 2);
         $settings = getPlatformSettings($pdo);
-        $deliveryLat = isset($order['delivery_lat']) && is_numeric($order['delivery_lat'])
-            ? (float)$order['delivery_lat']
-            : null;
-        $deliveryLng = isset($order['delivery_lng']) && is_numeric($order['delivery_lng'])
-            ? (float)$order['delivery_lng']
-            : null;
-        $storeLat = isset($storeData['lat']) && is_numeric($storeData['lat'])
-            ? (float)$storeData['lat']
-            : (isset($storeData['latitude']) && is_numeric($storeData['latitude']) ? (float)$storeData['latitude'] : 34.6186);
-        $storeLng = isset($storeData['lng']) && is_numeric($storeData['lng'])
-            ? (float)$storeData['lng']
-            : (isset($storeData['longitude']) && is_numeric($storeData['longitude']) ? (float)$storeData['longitude'] : 71.9723);
+        $deliveryLat = parseValidCoord($order['delivery_lat'] ?? null, -90.0, 90.0);
+        $deliveryLng = parseValidCoord($order['delivery_lng'] ?? null, -180.0, 180.0);
+        $resolvedStoreLat = parseValidCoord($storeRow['lat'] ?? null, -90.0, 90.0)
+            ?? parseValidCoord($storeData['lat'] ?? $storeData['latitude'] ?? null, -90.0, 90.0);
+        $resolvedStoreLng = parseValidCoord($storeRow['lng'] ?? null, -180.0, 180.0)
+            ?? parseValidCoord($storeData['lng'] ?? $storeData['longitude'] ?? null, -180.0, 180.0);
+        $storeRadiusKm = parseValidRadiusKm(
+            ($storeRow['delivery_radius_km'] !== null && (float)$storeRow['delivery_radius_km'] > 0)
+                ? $storeRow['delivery_radius_km']
+                : ($storeData['delivery_radius_km'] ?? 5.0),
+            5.0
+        );
+        $storeLat = $resolvedStoreLat ?? 34.6186;
+        $storeLng = $resolvedStoreLng ?? 71.9723;
 
         $distanceKm = ($deliveryLat !== null && $deliveryLng !== null)
             ? haversineDistanceKm($storeLat, $storeLng, $deliveryLat, $deliveryLng)
             : null;
+        if ($distanceKm !== null && $resolvedStoreLat !== null && $resolvedStoreLng !== null && $distanceKm > $storeRadiusKm) {
+            $radiusLabel = rtrim(rtrim(number_format($storeRadiusKm, 1, '.', ''), '0'), '.');
+            sendJsonError(
+                422,
+                "Your delivery location is outside this store's delivery radius ({$radiusLabel} km).",
+                'OUT_OF_DELIVERY_RANGE'
+            );
+        }
         $serverDeliveryFee = calculateDeliveryFee($serverSubtotal, $settings, $distanceKm);
         $serverPlatformFee = round((float)($settings['platformFee'] ?? 20.0), 2);
         $serverTotalAmount = round($serverSubtotal + $serverDeliveryFee + $serverPlatformFee, 2);
@@ -3783,6 +3811,25 @@ try {
         }
         if ($paymentProofUrl === '' || !filter_var($paymentProofUrl, FILTER_VALIDATE_URL)) {
             sendJsonError(422, 'Uploaded payment proof screenshot URL is required', 'MISSING_PAYMENT_PROOF');
+        }
+        $parsedProof = parse_url($paymentProofUrl);
+        $proofScheme = strtolower((string)($parsedProof['scheme'] ?? ''));
+        $proofHost = strtolower((string)($parsedProof['host'] ?? ''));
+        $proofPath = (string)($parsedProof['path'] ?? '');
+        $allowedProofHosts = ['batkhela.zeelman.online'];
+        if (isLocalEnvironment()) {
+            $allowedProofHosts[] = 'localhost';
+            $allowedProofHosts[] = '127.0.0.1';
+        }
+        $isTrustedProofScheme = ($proofScheme === 'https') || (isLocalEnvironment() && $proofScheme === 'http');
+        $isTrustedProofHost = in_array($proofHost, $allowedProofHosts, true);
+        $isTrustedProofPath = strpos($proofPath, '/api/uploads/') === 0 && strpos($proofPath, '..') === false;
+        if (!$isTrustedProofScheme || !$isTrustedProofHost || !$isTrustedProofPath) {
+            sendJsonError(
+                422,
+                'Payment proof screenshot must be uploaded via Parsalpanda secure uploads.',
+                'INVALID_PAYMENT_PROOF_URL'
+            );
         }
 
         // Bind customer identity and pricing strictly from server state
@@ -3920,22 +3967,24 @@ try {
                         $stmtFindRider = $pdo->prepare("SELECT id, phone, full_name, role, status FROM btk_users WHERE id = :rid LIMIT 1");
                         $stmtFindRider->execute([':rid' => $reqRiderId]);
                         $riderRow = $stmtFindRider->fetch();
-                        if ($riderRow) {
-                            if (strtolower((string)$riderRow['role']) !== 'rider') {
-                                $pdo->rollBack();
-                                sendJsonError(400, 'Selected account is not a registered rider', 'INVALID_RIDER');
-                            }
-                            $rStatus = strtolower((string)($riderRow['status'] ?? 'pending'));
-                            if (!in_array($rStatus, ['approved', 'active'], true)) {
-                                $pdo->rollBack();
-                                sendJsonError(400, 'Selected rider is not approved yet', 'RIDER_NOT_APPROVED');
-                            }
-                            if ($resolvedRiderName === '') {
-                                $resolvedRiderName = (string)$riderRow['full_name'];
-                            }
-                            if ($resolvedRiderPhone === '' && !empty($riderRow['phone'])) {
-                                $resolvedRiderPhone = (string)$riderRow['phone'];
-                            }
+                        if (!$riderRow) {
+                            $pdo->rollBack();
+                            sendJsonError(404, 'Selected rider account was not found', 'RIDER_NOT_FOUND');
+                        }
+                        if (strtolower((string)$riderRow['role']) !== 'rider') {
+                            $pdo->rollBack();
+                            sendJsonError(422, 'Selected account is not a registered rider', 'INVALID_RIDER');
+                        }
+                        $rStatus = strtolower((string)($riderRow['status'] ?? 'pending'));
+                        if (!in_array($rStatus, ['approved', 'active'], true)) {
+                            $pdo->rollBack();
+                            sendJsonError(422, 'Selected rider is not approved yet', 'RIDER_NOT_APPROVED');
+                        }
+                        if ($resolvedRiderName === '') {
+                            $resolvedRiderName = (string)$riderRow['full_name'];
+                        }
+                        if ($resolvedRiderPhone === '' && !empty($riderRow['phone'])) {
+                            $resolvedRiderPhone = (string)$riderRow['phone'];
                         }
                     }
                     if ($reqRiderId !== '') {
@@ -3974,7 +4023,7 @@ try {
                 if ($isAtomicClaim) {
                     $orderData['assigned_rider_id'] = $callerId;
                     $orderData['rider_id'] = $callerId;
-                    $riderDisplayName = (string)($claims['name'] ?? 'Batkhela Rider');
+                    $riderDisplayName = (string)($claims['name'] ?? 'Parsalpanda Rider');
                     $orderData['assigned_rider_name'] = $riderDisplayName;
                     $orderData['rider_name'] = $riderDisplayName;
                     if (!empty($claims['phone'])) {
